@@ -616,57 +616,25 @@ class MainActivity : Activity() {
             return
         }
 
-        status.text = "Обращаюсь к iPhone напрямую через USB…"
-        deviceInfo.text = "DroidTools выполняет встроенный usbmux-запрос. Termux и отдельный usbmuxd не используются."
+        status.text = "Проверяю прямое соединение с Lockdown…"
+        deviceInfo.text = "DroidTools отправляет стандартный Lockdown QueryType напрямую через активный Apple USB-интерфейс. Отдельный usbmuxd и Termux не используются."
         setProbeEnabled(false)
 
         ioExecutor.execute {
-            val activeConfig = try {
-                readActiveConfigurationId(device)
+            val activeConfig = try { readActiveConfigurationId(device) } catch (_: Exception) { null }
+            val result = try {
+                UsbMuxClient.probeLockdown(usbManager, device, activeConfig)
             } catch (e: Exception) {
-                null
+                e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
-            val result: Any = try {
-                UsbMuxClient.listDevices(usbManager, device, activeConfig)
-            } catch (e: Exception) {
-                null to (e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей"))
-            }
-
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    if (result is List<*>) {
-                        @Suppress("UNCHECKED_CAST")
-                        val found = result as List<UsbMuxClient.Device>
-                        if (found.isNotEmpty()) {
-                            val report = StringBuilder()
-                            var lockdownReady = false
-                            found.forEachIndexed { index, item ->
-                                report.append("Устройство ${index + 1}\\n")
-                                report.append("UDID: ${item.udid}\\n")
-                                report.append("usbmux DeviceID: ${item.deviceId}\\n")
-                                try {
-                                    val probe = UsbMuxClient.probeLockdown(usbManager, device, activeConfig, item.deviceId)
-                                    lockdownReady = true
-                                    report.append("Lockdown: отвечает\\n")
-                                    report.append("Служба: ${probe.serviceType}\\n")
-                                    report.append("USB-туннель к iOS работает.\\n")
-                                } catch (e: Exception) {
-                                    report.append("Lockdown: пока недоступен\\n")
-                                    report.append("Причина: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}\\n")
-                                }
-                                report.append("\\n")
-                            }
-                            status.text = if (lockdownReady) "iPhone отвечает на Lockdown" else "iPhone найден · Lockdown не ответил"
-                            deviceInfo.text = report.toString() +
-                                "Pairing/TLS ещё не выполнен. После успешного pairing DroidTools сможет запрашивать разрешённые сведения устройства."
-                        } else {
-                            status.text = "usbmux не обнаружил iPhone"
-                            deviceInfo.text = "USB-интерфейс доступен, но список устройств пуст."
-                        }
+                    if (result is UsbMuxClient.LockdownProbe) {
+                        status.text = "iPhone отвечает на Lockdown"
+                        deviceInfo.text = "Прямой USB-обмен: успешно\\nСлужба: ${result.serviceType}\\nЗапрос: QueryType\\n\\nСледующий этап — pairing/TLS и чтение разрешённых сведений устройства (модель, имя, версия iOS, батарея)."
                     } else {
-                        val error = (result as? Pair<*, *>)?.second?.toString() ?: "Неизвестная ошибка"
-                        status.text = "Не удалось выполнить usbmux-запрос"
-                        deviceInfo.text = "DroidTools не получил ответ от iPhone через USB.\n\n$error\n\nПроверь, что iPhone разблокирован, подтверждено доверие и USB-интерфейс доступен."
+                        status.text = "Не удалось получить ответ Lockdown"
+                        deviceInfo.text = "DroidTools не получил ответ от iPhone через USB.\\n\\n$result\\n\\nUSB-интерфейс обнаружен и захватывается, но протокольный ответ пока не получен. Оставь iPhone разблокированным и экран включённым."
                     }
                     setProbeEnabled(true)
                 }
