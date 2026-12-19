@@ -96,7 +96,7 @@ internal object UsbMuxClient {
                         connection, input, output,
                         muxPlistPacket("Connect", 2, """
                             <key>DeviceID</key><integer>$deviceId</integer>
-                            <key>PortNumber</key><integer>40690</integer>
+                            <key>PortNumber</key><integer>32498</integer>
                         """.trimIndent())
                     )
                     val resultCode = Regex("<key>Number</key>\\s*<integer>(\\d+)</integer>")
