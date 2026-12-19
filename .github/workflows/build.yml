@@ -1,4 +1,3 @@
-
 name: Build DroidTools APK
 
 on:
@@ -43,9 +42,18 @@ jobs:
               '    }\n}'
           )
 
-          s += '\n\nkotlin {\n    jvmToolchain(17)\n}\n'
+          if "jvmToolchain(17)" not in s:
+              s += '\n\nkotlin {\n    jvmToolchain(17)\n}\n'
           p.write_text(s)
           PY
+
+      - name: Upload unpacked source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidTools-Source
+          path: DroidTools/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Build APK
         run: gradle -p DroidTools assembleDebug
