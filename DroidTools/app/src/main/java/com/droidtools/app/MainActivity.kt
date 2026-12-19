@@ -224,13 +224,10 @@ class MainActivity : Activity() {
         }
         var claimed: UsbInterface? = null
         try {
-            for ((configIndex, interfaceIndex, intf) in candidates) {
-                val label = "configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
+            for ((interfaceIndex, intf) in candidates) {
+                val label = "active interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
                 val ok = try {
-                    val config = configurations[configIndex]
-                    val configured = connection.setConfiguration(config)
-                    attempts += "$label: setConfiguration(${config.id})=$configured"
-                    configured && connection.claimInterface(intf, true)
+                    connection.claimInterface(intf, true)
                 } catch (e: Exception) {
                     attempts += "$label: exception ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                     false
