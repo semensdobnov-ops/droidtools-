@@ -668,7 +668,7 @@ class MainActivity : Activity() {
                     "DROIDTOOLS_ERROR:TIMEOUT\nОперация превысила 65 секунд. Проверь, что iPhone разблокирован и на нём подтверждено доверие."
                 } else {
                     val text = try { outputFuture.get(3, TimeUnit.SECONDS).trim() } catch (_: Exception) { "Не удалось прочитать вывод команды." }
-                    "Exit code: \${process.exitValue()}\n\$text"
+                    "Exit code: ${process.exitValue()}\n$text"
                 }
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить KernelSU su")
@@ -678,11 +678,11 @@ class MainActivity : Activity() {
                 output.contains("TERMUX_PACKAGES_MISSING") ->
                     "Не найдены компоненты usbmuxd / libimobiledevice.\n\nОдин раз открой Termux и выполни:\npkg update\npkg install usbmuxd libimobiledevice\n\nЗатем вернись сюда и нажми «Получить сведения iPhone»."
                 output.contains("NO_DEVICE_IN_USBMUX") ->
-                    "usbmuxd запущен, но iPhone не появился в его списке.\n\nПроверь, что кабель подключён, iPhone разблокирован, а USB-интерфейс не занят другим приложением.\n\nПодробности:\n\$output"
+                    "usbmuxd запущен, но iPhone не появился в его списке.\n\nПроверь, что кабель подключён, iPhone разблокирован, а USB-интерфейс не занят другим приложением.\n\nПодробности:\n$output"
                 output.contains("PAIRING_REQUIRED_OR_FAILED") ->
-                    "Не удалось завершить pairing.\n\nРазблокируй iPhone, подтверди запрос «Доверять этому компьютеру», затем повтори получение сведений.\n\nПодробности:\n\$output"
+                    "Не удалось завершить pairing.\n\nРазблокируй iPhone, подтверди запрос «Доверять этому компьютеру», затем повтори получение сведений.\n\nПодробности:\n$output"
                 output.contains("DROIDTOOLS_ERROR:TIMEOUT") ->
-                    "Истекло время ожидания связи с iPhone.\n\n\$output"
+                    "Истекло время ожидания связи с iPhone.\n\n$output"
                 output.contains("__FIELD__DeviceName=") -> {
                     val fields = output.lineSequence().filter { it.startsWith("__FIELD__") }
                         .mapNotNull { line ->
@@ -691,16 +691,16 @@ class MainActivity : Activity() {
                         }.toMap()
                     buildString {
                         append("Информация получена через Lockdown.\n\n")
-                        append("Имя: \${fields["DeviceName"].orEmpty()}\n")
-                        append("Модель: \${fields["ProductType"].orEmpty()}\n")
-                        append("Версия iOS: \${fields["ProductVersion"].orEmpty()}\n")
-                        append("Серийный номер: \${fields["SerialNumber"].orEmpty()}\n")
-                        append("UDID: \${fields["UniqueDeviceID"].orEmpty()}\n")
-                        append("Батарея: \${fields["BatteryCurrentCapacity"]?.let { "\$it%" } ?: "не удалось прочитать"}\n\n")
-                        append("Технический вывод:\n\$output")
+                        append("Имя: ${fields["DeviceName"].orEmpty()}\n")
+                        append("Модель: ${fields["ProductType"].orEmpty()}\n")
+                        append("Версия iOS: ${fields["ProductVersion"].orEmpty()}\n")
+                        append("Серийный номер: ${fields["SerialNumber"].orEmpty()}\n")
+                        append("UDID: ${fields["UniqueDeviceID"].orEmpty()}\n")
+                        append("Батарея: ${fields["BatteryCurrentCapacity"]?.let { "$it%" } ?: "не удалось прочитать"}\n\n")
+                        append("Технический вывод:\n$output")
                     }
                 }
-                else -> "Не удалось получить сведения об iPhone.\n\n\$output"
+                else -> "Не удалось получить сведения об iPhone.\n\n$output"
             }
 
             runOnUiThread {
