@@ -265,7 +265,7 @@ class MainActivity : Activity() {
         page.addView(probeButton, spacedButtonParams())
         page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS 0.4.7  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
+            text = "DROIDTOOLS 0.4.8  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
             textSize = 10f
             letterSpacing = 0.025f
             setTextColor(muted)
@@ -670,7 +670,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.6 · iOS-inspired interface.")
+        append("\n\nDroidTools 0.4.8 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
