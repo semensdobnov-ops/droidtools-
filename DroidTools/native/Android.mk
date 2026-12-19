@@ -1,9 +1,10 @@
-LOCAL_PATH := $(call my-dir)
-LIBUSB_ROOT := $(LOCAL_PATH)/libusb
+DROIDMUX_PATH := $(call my-dir)
+LOCAL_PATH := $(DROIDMUX_PATH)
+LIBUSB_ROOT := $(DROIDMUX_PATH)/libusb
 
 include $(LIBUSB_ROOT)/android/jni/libusb.mk
 
-LOCAL_PATH := $(call my-dir)
+LOCAL_PATH := $(DROIDMUX_PATH)
 include $(CLEAR_VARS)
 LOCAL_MODULE := droidmux_probe
 LOCAL_SRC_FILES := usbmux_probe.c
