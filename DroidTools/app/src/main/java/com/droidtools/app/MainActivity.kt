@@ -82,68 +82,61 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(25, 30, 48)
-        val muted = if (darkTheme) Color.rgb(160, 169, 193) else Color.rgb(112, 120, 143)
-        val pageTop = if (darkTheme) Color.rgb(13, 16, 29) else Color.rgb(229, 233, 248)
-        window.statusBarColor = pageTop
-        window.navigationBarColor = pageTop
+        val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(27, 31, 49)
+        val muted = if (darkTheme) Color.rgb(158, 168, 193) else Color.rgb(111, 119, 143)
+        val pageColor = if (darkTheme) Color.rgb(12, 15, 27) else Color.rgb(242, 244, 251)
+        window.statusBarColor = pageColor
+        window.navigationBarColor = pageColor
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(30))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.rgb(13, 16, 29), Color.rgb(25, 22, 43), Color.rgb(15, 28, 43)) else intArrayOf(Color.rgb(229, 233, 248), Color.rgb(242, 239, 250), Color.rgb(224, 237, 250))
-            )
+            setPadding(dp(20), dp(18), dp(20), dp(34))
+            setBackgroundColor(pageColor)
         }
-
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(4), dp(2), dp(22))
+            setPadding(0, 0, 0, dp(26))
         }
-        val mark = TextView(this).apply {
+        header.addView(TextView(this).apply {
             text = "D"
             textSize = 23f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(77, 111, 255), Color.rgb(142, 91, 235))
-            ).apply { cornerRadius = dp(17).toFloat() }
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-        }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(65, 105, 250), Color.rgb(137, 83, 232))).apply { cornerRadius = dp(17).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
+        })
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(13), 0, 0, 0)
         }
         heading.addView(TextView(this).apply {
             text = "DroidTools"
-            textSize = 25f
+            textSize = 23f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
         })
         heading.addView(TextView(this).apply {
-            text = "DEVICE CONTROL CENTER"
-            textSize = 10f
-            letterSpacing = 0.13f
+            text = "iPHONE DEVICE CENTER"
+            textSize = 9f
+            letterSpacing = 0.16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(muted)
+            setPadding(0, dp(2), 0, 0)
         })
-        header.addView(mark)
         header.addView(heading)
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(Button(this).apply {
-            text = if (darkTheme) "☀ Светлая" else "☾ Тёмная"
-            textSize = 11f
+            text = if (darkTheme) "☀" else "☾"
+            contentDescription = if (darkTheme) "Включить светлую тему" else "Включить тёмную тему"
+            textSize = 19f
             isAllCaps = false
             setTextColor(ink)
-            background = rounded(if (darkTheme) Color.rgb(43, 46, 67) else Color.rgb(255, 255, 255), 24)
-            setPadding(dp(9), 0, dp(9), 0)
-            minHeight = dp(38)
+            background = rounded(if (darkTheme) Color.rgb(37, 42, 63) else Color.WHITE, 18)
+            minWidth = dp(48)
+            minHeight = dp(46)
             stateListAnimator = null
             setOnClickListener {
                 darkTheme = !darkTheme
@@ -152,144 +145,112 @@ class MainActivity : Activity() {
                 scanUsb()
             }
         })
-        header.addView(TextView(this).apply {
-            text = "● LIVE"
-            textSize = 10f
-            letterSpacing = 0.08f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (darkTheme) Color.rgb(117, 230, 185) else Color.rgb(49, 142, 111))
-            setPadding(dp(11), dp(8), dp(11), dp(8))
-            background = rounded(if (darkTheme) Color.rgb(35, 65, 60) else Color.rgb(224, 246, 238), 30)
-        })
         page.addView(header)
-
         page.addView(TextView(this).apply {
-            text = "Подключение"
-            textSize = 27f
+            text = "Устройство"
+            textSize = 29f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
         })
         page.addView(TextView(this).apply {
-            text = "Управление и диагностика iPhone"
+            text = "Подключение и диагностика iPhone"
             textSize = 14f
             setTextColor(muted)
-            setPadding(0, dp(4), 0, dp(16))
+            setPadding(0, dp(5), 0, dp(19))
         })
-
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(42, 55, 102), Color.rgb(77, 76, 151), Color.rgb(93, 91, 177))
-            ).apply { cornerRadius = dp(27).toFloat() }
-            elevation = dp(7).toFloat()
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                if (darkTheme) intArrayOf(Color.rgb(48, 57, 116), Color.rgb(79, 58, 143), Color.rgb(48, 69, 119))
+                else intArrayOf(Color.rgb(57, 83, 185), Color.rgb(105, 78, 190), Color.rgb(76, 105, 191))
+            ).apply { cornerRadius = dp(26).toFloat() }
+            elevation = dp(5).toFloat()
         }
-        val heroTop = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heroTop.addView(TextView(this).apply {
             text = ""
             textSize = 30f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = rounded(Color.argb(38, 255, 255, 255), 17)
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+            background = rounded(Color.argb(42, 255, 255, 255), 17)
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
         })
-        heroTop.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), 0, 0, 0)
-            addView(TextView(this@MainActivity).apply {
-                text = "APPLE DEVICE"
-                textSize = 10f
-                letterSpacing = 0.13f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(205, 215, 255))
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "iPhone"
-                textSize = 23f
-                typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                setTextColor(Color.WHITE)
-            })
+        val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        heroText.addView(TextView(this).apply {
+            text = "APPLE DEVICE"
+            textSize = 9f
+            letterSpacing = 0.16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(213, 221, 255))
         })
+        heroText.addView(TextView(this).apply {
+            text = "iPhone"
+            textSize = 25f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(2), 0, 0)
+        })
+        heroTop.addView(heroText)
         hero.addView(heroTop)
+        hero.addView(View(this).apply { setBackgroundColor(Color.argb(55, 255, 255, 255)) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(17); bottomMargin = dp(13) })
         status = TextView(this).apply {
-            text = "Проверка USB…"
+            text = "Ожидание подключения…"
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(Color.WHITE)
-            setPadding(0, dp(18), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
         }
         hero.addView(status)
         page.addView(hero, matchWrap())
-
-        page.addView(sectionTitle("Сведения об устройстве", "DEVICE REPORT"))
+        page.addView(sectionTitle("Сведения об устройстве", "DEVICE DETAILS"))
         val infoCard = panel()
-        val infoHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val infoHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         infoHeader.addView(TextView(this).apply {
             text = "USB"
-            textSize = 11f
+            textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(if (darkTheme) Color.rgb(177, 190, 255) else Color.rgb(74, 91, 153))
+            setTextColor(if (darkTheme) Color.rgb(190, 200, 255) else Color.rgb(72, 91, 166))
             gravity = Gravity.CENTER
-            background = rounded(if (darkTheme) Color.rgb(48, 51, 79) else Color.rgb(235, 239, 255), 10)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(32))
+            background = rounded(if (darkTheme) Color.rgb(48, 54, 88) else Color.rgb(235, 239, 255), 10)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(34))
         })
         infoHeader.addView(TextView(this).apply {
-            text = "Техническая информация"
+            text = "Технический отчёт"
             textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
-            setPadding(dp(11), 0, 0, 0)
+            setPadding(dp(12), 0, 0, 0)
         })
         infoCard.addView(infoHeader)
-        val separator = View(this).apply {
-            setBackgroundColor(if (darkTheme) Color.rgb(57, 61, 82) else Color.rgb(232, 235, 244))
-        }
-        infoCard.addView(separator, LinearLayout.LayoutParams(-1, dp(1)).apply {
-            topMargin = dp(15)
-            bottomMargin = dp(14)
-        })
+        infoCard.addView(View(this).apply {
+            setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(15); bottomMargin = dp(14) })
         deviceInfo = TextView(this).apply {
             text = "Подключи iPhone кабелем USB-C — Lightning."
             textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setTextColor(if (darkTheme) Color.rgb(210, 216, 235) else Color.rgb(65, 72, 94))
+            setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
         infoCard.addView(deviceInfo, matchWrap())
         page.addView(infoCard, matchWrap())
-
-        page.addView(sectionTitle("Инструменты", "ACTIONS"))
-        val scanButton = actionButton("⌕     Найти iPhone", true).apply {
-            setOnClickListener { scanUsb() }
-        }
-        page.addView(scanButton, matchWrap())
-
-        probeButton = actionButton("⌁     Проверить Apple USB-интерфейс", false).apply {
+        page.addView(sectionTitle("Инструменты", "TOOLS"))
+        page.addView(actionButton("⌕    Найти iPhone", true).apply { setOnClickListener { scanUsb() } }, matchWrap())
+        probeButton = actionButton("⌁    Проверить USB-интерфейс", false).apply {
             isEnabled = false
             alpha = 0.55f
             setOnClickListener { checkAppleMuxInterface() }
         }
         page.addView(probeButton, spacedButtonParams())
-
-        val rootButton = actionButton("◈     Проверить Root / KernelSU", false).apply {
-            setOnClickListener { checkRootDiagnostics() }
-        }
-        page.addView(rootButton, spacedButtonParams())
-
+        page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS 0.4.3  •  USB DIAGNOSTICS\nПроверка USB пока не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing будет добавлена отдельно."
+            text = "DROIDTOOLS 0.4.6  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
             textSize = 10f
-            letterSpacing = 0.03f
-            setTextColor(if (darkTheme) Color.rgb(137, 147, 177) else Color.rgb(125, 132, 153))
-            setPadding(dp(8), dp(24), dp(8), 0)
+            letterSpacing = 0.025f
+            setTextColor(muted)
+            setPadding(dp(8), dp(25), dp(8), 0)
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
         })
@@ -582,7 +543,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.5 · iOS-inspired interface.")
+        append("\n\nDroidTools 0.4.6 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
