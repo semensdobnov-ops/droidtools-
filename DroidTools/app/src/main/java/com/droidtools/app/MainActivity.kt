@@ -143,11 +143,17 @@ class MainActivity : Activity() {
             textSize = 19f
             isAllCaps = false
             setTextColor(ink)
-            background = rounded(if (darkTheme) Color.rgb(37, 42, 63) else Color.WHITE, 18)
+            background = RippleDrawable(
+                ColorStateList.valueOf(if (darkTheme) Color.argb(55, 190, 205, 255) else Color.argb(45, 75, 105, 210)),
+                rounded(if (darkTheme) Color.rgb(37, 42, 63) else Color.WHITE, 18),
+                null
+            )
             minWidth = dp(48)
             minHeight = dp(46)
             stateListAnimator = null
-            setOnClickListener {
+            elevation = dp(2).toFloat()
+            setOnClickListener { button ->
+                button.animate().rotationBy(180f).setDuration(260).start()
                 darkTheme = !darkTheme
                 getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("dark_theme", darkTheme).apply()
                 buildUi()
