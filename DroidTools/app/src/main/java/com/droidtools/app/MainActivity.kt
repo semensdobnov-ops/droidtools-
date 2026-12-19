@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
+    private var currentAppleDevice: UsbDevice? = null
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
 
@@ -31,13 +34,16 @@ class MainActivity : Activity() {
                     val device = usbDeviceFrom(intent)
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (device != null && granted) {
-                        showAppleDevice(device, "USB-доступ разрешён")
+                        currentAppleDevice = device
+                        showAppleDevice(device, "iPhone обнаружен · USB-доступ разрешён")
                     } else {
+                        currentAppleDevice = null
                         status.text = "Доступ к USB не предоставлен"
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> scanUsb()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    currentAppleDevice = null
                     status.text = "iPhone отключён"
                     deviceInfo.text = "Подключи iPhone через USB-C — Lightning."
                 }
@@ -97,24 +103,42 @@ class MainActivity : Activity() {
             text = "Найти iPhone"
             setOnClickListener { scanUsb() }
         }
+        val probeButton = Button(this).apply {
+            text = "Проверить Apple USB-интерфейс"
+            isEnabled = false
+            setOnClickListener { checkAppleMuxInterface() }
+            tag = "probe"
+        }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.2.0 · USB diagnostics\n\nЭтот этап проверяет USB-интерфейсы и конечные точки устройства. Обмен по usbmuxd и сопряжение Lockdown будут следующим этапом; данные iOS пока не читаются."
+            text = "\nDroidTools 0.3.0 · Apple USB interface check\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
+            setPadding(0, 16, 0, 0)
         }
         page.addView(title)
         page.addView(subtitle)
         page.addView(status)
         page.addView(deviceInfo)
         page.addView(scanButton)
+        page.addView(probeButton)
         page.addView(note)
         setContentView(ScrollView(this).apply { addView(page) })
+    }
+
+    private fun setProbeEnabled(enabled: Boolean) {
+        val root = (status.parent as? LinearLayout) ?: return
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child is Button && child.tag == "probe") child.isEnabled = enabled
+        }
     }
 
     private fun scanUsb() {
         val devices = usbManager.deviceList.values.toList()
         val apple = devices.firstOrNull { it.vendorId == 0x05AC }
         if (apple == null) {
+            currentAppleDevice = null
+            setProbeEnabled(false)
             status.text = "iPhone пока не обнаружен"
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
@@ -124,8 +148,12 @@ class MainActivity : Activity() {
             return
         }
         if (usbManager.hasPermission(apple)) {
+            currentAppleDevice = apple
+            setProbeEnabled(true)
             showAppleDevice(apple, "iPhone обнаружен · USB-доступ разрешён")
         } else {
+            currentAppleDevice = null
+            setProbeEnabled(false)
             status.text = "iPhone обнаружен · ожидается разрешение"
             val intent = Intent(permissionAction).setPackage(packageName)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -133,6 +161,84 @@ class MainActivity : Activity() {
             usbManager.requestPermission(apple, PendingIntent.getBroadcast(this, 0, intent, flags))
             deviceInfo.text = basicDescription(apple)
         }
+    }
+
+    private fun checkAppleMuxInterface() {
+        val device = currentAppleDevice
+        if (device == null || !usbManager.hasPermission(device)) {
+            status.text = "Сначала подключи iPhone и разреши USB-доступ"
+            scanUsb()
+            return
+        }
+
+        val candidates = (0 until device.interfaceCount)
+            .map { device.getInterface(it) }
+            .filter { intf ->
+                intf.interfaceClass == 0xFF &&
+                    intf.interfaceSubclass == 0xFE &&
+                    intf.interfaceProtocol == 0x02 &&
+                    hasBulkInAndOut(intf)
+            }
+
+        if (candidates.isEmpty()) {
+            status.text = "Apple usbmux-интерфейс не найден"
+            deviceInfo.text = basicDescription(device) +
+                "\n\nНе найден интерфейс с ожидаемыми Apple usbmux-дескрипторами (FF/FE/02, BULK IN + OUT)."
+            return
+        }
+
+        val connection: UsbDeviceConnection? = usbManager.openDevice(device)
+        if (connection == null) {
+            status.text = "Не удалось открыть USB-устройство"
+            deviceInfo.text = "Android разрешил обнаружение, но openDevice() не вернул USB-соединение."
+            return
+        }
+
+        var claimedIndex: Int? = null
+        try {
+            for (intf in candidates) {
+                if (connection.claimInterface(intf, true)) {
+                    claimedIndex = intf.id
+                    break
+                }
+            }
+        } catch (e: Exception) {
+            status.text = "Ошибка доступа к USB-интерфейсу"
+            deviceInfo.text = e.message ?: e.javaClass.simpleName
+        } finally {
+            claimedIndex?.let { id ->
+                val intf = candidates.firstOrNull { it.id == id }
+                if (intf != null) {
+                    try { connection.releaseInterface(intf) } catch (_: Exception) { }
+                }
+            }
+            connection.close()
+        }
+
+        if (claimedIndex != null) {
+            status.text = "Apple USB-интерфейс доступен"
+            deviceInfo.text = basicDescription(device) +
+                "\n\nНайден Apple usbmux-кандидат: interface ID $claimedIndex." +
+                "\nAndroid успешно открыл устройство и захватил интерфейс, затем корректно освободил его." +
+                "\n\nРезультат: транспортный интерфейс доступен. Передача usbmuxd-пакетов, Lockdown pairing и чтение iOS ещё не реализованы."
+        } else {
+            status.text = "Не удалось захватить Apple USB-интерфейс"
+            deviceInfo.text = basicDescription(device) +
+                "\n\nПодходящий интерфейс найден, но Android не смог его захватить. Это может зависеть от USB-драйвера или состояния подключения."
+        }
+    }
+
+    private fun hasBulkInAndOut(intf: UsbInterface): Boolean {
+        var hasIn = false
+        var hasOut = false
+        for (i in 0 until intf.endpointCount) {
+            val ep = intf.getEndpoint(i)
+            if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                if (ep.direction == UsbConstants.USB_DIR_IN) hasIn = true
+                if (ep.direction == UsbConstants.USB_DIR_OUT) hasOut = true
+            }
+        }
+        return hasIn && hasOut
     }
 
     private fun showAppleDevice(device: UsbDevice, message: String) {
@@ -145,7 +251,7 @@ class MainActivity : Activity() {
         append("\n\nUSB interfaces and endpoints:")
         for (i in 0 until d.interfaceCount) {
             val intf = d.getInterface(i)
-            append("\n\nInterface ${i + 1}")
+            append("\n\nInterface ${i + 1} (ID ${intf.id})")
             append("\n  Class: 0x${intf.interfaceClass.toString(16).uppercase().padStart(2, '0')} (${className(intf.interfaceClass)})")
             append("\n  Subclass: 0x${intf.interfaceSubclass.toString(16).uppercase().padStart(2, '0')}")
             append("\n  Protocol: 0x${intf.interfaceProtocol.toString(16).uppercase().padStart(2, '0')}")
@@ -163,7 +269,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nВажно: это описание USB-дескрипторов. Оно ещё не означает, что выполнено сопряжение или прочитаны сведения iOS.")
+        append("\n\nDroidTools 0.3.0 пока проверяет USB-дескрипторы и доступность интерфейса. Сопряжение и данные iOS не получены.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
