@@ -488,18 +488,11 @@ class MainActivity : Activity() {
         }
 
         if (activeConfiguration == null) {
-            val candidatesText = if (allCandidates.isEmpty()) {
-                "В конфигурациях не найден интерфейс Apple usbmux (FF/FE/02 с bulk IN/OUT)."
-            } else {
-                allCandidates.joinToString("\n") { (configurationId, intf) ->
-                    "Конфигурация $configurationId: ${interfaceDescription(intf)}"
-                }
-            }
             return "Не удалось определить активную USB-конфигурацию" to
                 (basicDescription(device) +
                     "\nUSB-путь Android: ${device.deviceName}" +
                     "\nАктивная конфигурация из sysfs не определена. Не пытаюсь захватывать интерфейсы из других конфигураций, чтобы не вызвать ложный результат." +
-                    "\n\nНайденные usbmux-кандидаты во всех конфигурациях:\n$candidatesText" +
+                    "\n\nНайденные usbmux-кандидаты во всех конфигурациях:\n$allCandidatesText" +
                     "\n\nВсе конфигурации:\n$configurationText")
         }
 
@@ -525,7 +518,7 @@ class MainActivity : Activity() {
                 (basicDescription(device) +
                     "\nUSB-путь Android: ${device.deviceName}" +
                     "\nАктивная конфигурация: ${activeConfiguration.id}" +
-                    "\n\n$candidatesText" +
+                    "\n\n$allCandidatesText" +
                     "\n\n$inactiveText" +
                     "\n\nВсе конфигурации:\n$configurationText" +
                     "\n\nВажно: раньше приложение искало интерфейсы сразу во всех конфигурациях. Теперь проверяется только активная конфигурация, потому что интерфейсы других конфигураций нельзя корректно захватить до переключения конфигурации.")
@@ -565,7 +558,7 @@ class MainActivity : Activity() {
         val resultText = basicDescription(device) +
             "\nUSB-путь Android: ${device.deviceName}" +
             "\nАктивная конфигурация: ${activeConfiguration.id}" +
-            "\n\nКандидаты в активной конфигурации:\n$candidatesText" +
+            "\n\nКандидаты в активной конфигурации:\n$allCandidatesText" +
             "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
             "\n\nВсе конфигурации:\n$configurationText"
 
