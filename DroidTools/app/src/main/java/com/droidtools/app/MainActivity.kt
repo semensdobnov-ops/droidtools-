@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
@@ -110,6 +111,10 @@ class MainActivity : Activity() {
             setOnClickListener { checkAppleMuxInterface() }
             tag = "probe"
         }
+        val rootButton = Button(this).apply {
+            text = "Проверить Root / KernelSU"
+            setOnClickListener { checkRootDiagnostics() }
+        }
         val note = TextView(this).apply {
             text = "\nDroidTools 0.3.6 · active USB diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
@@ -122,6 +127,7 @@ class MainActivity : Activity() {
         page.addView(deviceInfo)
         page.addView(scanButton)
         page.addView(probeButton)
+        page.addView(rootButton)
         page.addView(note)
         setContentView(ScrollView(this).apply { addView(page) })
     }
@@ -264,6 +270,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun checkRootDiagnostics() {
+        status.text = "Проверка Root / KernelSU…"
+        val output = try {
+            val process = ProcessBuilder("su", "-c", "id; echo ---USB-sysfs-read-only---; ls -l /sys/bus/usb/devices 2>&1 | head -30")
+                .redirectErrorStream(true).start()
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                "Root-команда не ответила за 5 секунд."
+            } else {
+                val result = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                "Exit code: " + process.exitValue() + "\n" + result
+            }
+        } catch (e: Exception) {
+            e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
+        }
+        status.text = if (output.contains("uid=0")) "Root доступен" else "Root не подтверждён"
+        deviceInfo.text = "Диагностика Root / KernelSU (только чтение):\n\n" + output + "\n\nПроверка не меняет USB-конфигурацию и не отправляет команды iPhone."
+    }
     private fun hasBulkInAndOut(intf: UsbInterface): Boolean {
         var hasIn = false
         var hasOut = false
