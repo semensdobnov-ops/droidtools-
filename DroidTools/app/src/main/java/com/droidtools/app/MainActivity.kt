@@ -615,26 +615,24 @@ class MainActivity : Activity() {
             scanUsb()
             return
         }
-
-        status.text = "Проверяю прямое соединение с Lockdown…"
-        deviceInfo.text = "DroidTools отправляет стандартный Lockdown QueryType напрямую через активный Apple USB-интерфейс. Отдельный usbmuxd и Termux не используются."
+        status.text = "Проверяю протокол usbmux…"
+        deviceInfo.text = "Первый этап: согласование версии usbmux с iPhone. После него нужен встроенный TCP-транспорт usbmuxd для подключения к Lockdown."
         setProbeEnabled(false)
-
         ioExecutor.execute {
             val activeConfig = try { readActiveConfigurationId(device) } catch (_: Exception) { null }
-            val result = try {
-                UsbMuxClient.probeLockdown(usbManager, device, activeConfig)
+            val result: Any = try {
+                UsbMuxClient.probeMux(usbManager, device, activeConfig)
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    if (result is UsbMuxClient.LockdownProbe) {
-                        status.text = "iPhone отвечает на Lockdown"
-                        deviceInfo.text = "Прямой USB-обмен: успешно\\nСлужба: ${result.serviceType}\\nЗапрос: QueryType\\n\\nСледующий этап — pairing/TLS и чтение разрешённых сведений устройства (модель, имя, версия iOS, батарея)."
+                    if (result is UsbMuxClient.MuxHandshake) {
+                        status.text = "Протокол usbmux отвечает"
+                        deviceInfo.text = "usbmux handshake: успешно\\nВерсия протокола: ${result.protocolMajor}.${result.protocolMinor}\\nUSB-интерфейс: ${result.interfaceId}\\n\\nЭто подтверждает обмен с iPhone на транспортном уровне. Следующий этап — встроенный TCP-over-USB движок usbmuxd, затем Lockdown pairing/TLS и чтение сведений устройства."
                     } else {
-                        status.text = "Не удалось получить ответ Lockdown"
-                        deviceInfo.text = "DroidTools не получил ответ от iPhone через USB.\\n\\n$result\\n\\nUSB-интерфейс обнаружен и захватывается, но протокольный ответ пока не получен. Оставь iPhone разблокированным и экран включённым."
+                        status.text = "Не удалось согласовать usbmux"
+                        deviceInfo.text = "DroidTools не получил корректный ответ на стартовый usbmux VERSION-запрос.\\n\\n$result\\n\\nИнтерфейс Apple найден, но обмен ещё не подтверждён. Оставь iPhone разблокированным и экран включённым."
                     }
                     setProbeEnabled(true)
                 }
