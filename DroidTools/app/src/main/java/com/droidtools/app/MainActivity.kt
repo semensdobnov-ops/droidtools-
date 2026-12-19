@@ -702,9 +702,13 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
-                        if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
+                        if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
+                            status.text = "Lockdown отвечает · iPhone на связи"
+                            val typeLine = result.lineSequence().firstOrNull { it.contains("<key>Type</key>") }
+                            deviceInfo.text = "USBMux и TCP Lockdown работают. Служба Lockdown вернула ответ на QueryType.\n$result\n\nСледующий этап — pairing record, Pair/ValidatePair и TLS, затем запрос сведений об устройстве."
+                        } else if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
                             status.text = "USB и TCP Lockdown доступны"
-                            deviceInfo.text = "Нативный USBMux и TCP-подключение к службе Lockdown подтверждены.\n$result\n\nСледующий этап — обмен Lockdown plist, pairing и TLS. Сведения об iPhone пока не запрашивались."
+                            deviceInfo.text = "Нативный USBMux и TCP-подключение к службе Lockdown подтверждены, но ответ QueryType пока не получен.\n$result\n\nСледующий этап — проверить обмен plist и причину задержки."
                         } else {
                             status.text = "USBMux отвечает · проверка Lockdown"
                             deviceInfo.text = "USBMux handshake прошёл успешно.\n$result\n\nTCP-подключение к Lockdown пока не подтверждено. На следующем этапе проверим ответ службы и причину отказа."
