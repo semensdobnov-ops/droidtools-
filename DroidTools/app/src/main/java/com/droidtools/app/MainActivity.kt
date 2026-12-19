@@ -478,6 +478,14 @@ class MainActivity : Activity() {
                 hasBulkInAndOut(intf)
         }
 
+        val allCandidatesText = if (allCandidates.isEmpty()) {
+            "В конфигурациях не найден интерфейс Apple usbmux (FF/FE/02 с bulk IN/OUT)."
+        } else {
+            allCandidates.joinToString("\n") { (configurationId, intf) ->
+                "Конфигурация $configurationId: ${interfaceDescription(intf)}"
+            }
+        }
+
         val configurationText = configurations.joinToString("\n\n") { config ->
             buildString {
                 append("Configuration ID ${config.id}: interfaces ${config.interfaceCount}, max power ${config.maxPower} mA")
