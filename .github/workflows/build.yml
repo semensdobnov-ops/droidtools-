@@ -25,23 +25,38 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build APK
-        run: gradle -p DroidTools assembleDebug
+      - name: Prepare persistent signing key
+        env:
+          DROIDTOOLS_KEYSTORE_BASE64: ${{ secrets.DROIDTOOLS_KEYSTORE_BASE64 }}
+          DROIDTOOLS_STORE_PASSWORD: ${{ secrets.DROIDTOOLS_STORE_PASSWORD }}
+          DROIDTOOLS_KEY_PASSWORD: ${{ secrets.DROIDTOOLS_KEY_PASSWORD }}
+        run: |
+          test -n "$DROIDTOOLS_KEYSTORE_BASE64" || (echo "Missing GitHub Actions secret: DROIDTOOLS_KEYSTORE_BASE64" && exit 1)
+          test -n "$DROIDTOOLS_STORE_PASSWORD" || (echo "Missing GitHub Actions secret: DROIDTOOLS_STORE_PASSWORD" && exit 1)
+          test -n "$DROIDTOOLS_KEY_PASSWORD" || (echo "Missing GitHub Actions secret: DROIDTOOLS_KEY_PASSWORD" && exit 1)
+          echo "$DROIDTOOLS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/droidtools-release.jks"
+          echo "DROIDTOOLS_KEYSTORE_FILE=$RUNNER_TEMP/droidtools-release.jks" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_KEY_ALIAS=droidtools" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_STORE_PASSWORD=$DROIDTOOLS_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_KEY_PASSWORD=$DROIDTOOLS_KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Upload APK artifact
+      - name: Build signed release APK
+        run: gradle -p DroidTools assembleRelease
+
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-APK
-          path: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          name: DroidTools-0.3.2-Signed-APK
+          path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.1
-          name: DroidTools 0.3.1
-          body: "DroidTools 0.3.1. Adds detailed interface alternate-setting and claim diagnostics. It does not yet implement usbmuxd packet exchange or Lockdown pairing."
-          files: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: v0.3.2
+          name: DroidTools 0.3.2
+          body: "DroidTools 0.3.2. First release signed with the persistent DroidTools signing key. Install once over the old version; later releases signed with this same key can update in place."
+          files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
         env:
