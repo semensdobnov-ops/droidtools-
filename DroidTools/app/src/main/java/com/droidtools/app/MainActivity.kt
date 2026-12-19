@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var logToggle: Button
     private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
+    private var infoAttemptedDeviceId: Int? = null
     private var darkTheme = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -57,6 +58,7 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> scanUsb()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     currentAppleDevice = null
+                    infoAttemptedDeviceId = null
                     status.text = "iPhone отключён"
                     deviceInfo.text = "Подключи iPhone через USB-C — Lightning."
                 }
@@ -256,7 +258,7 @@ class MainActivity : Activity() {
         infoCard.addView(logToggle, matchWrap())
         page.addView(infoCard, matchWrap())
         page.addView(sectionTitle("Инструменты", "TOOLS"))
-        page.addView(actionButton("⌕    Найти iPhone", true).apply { setOnClickListener { scanUsb() } }, matchWrap())
+        page.addView(actionButton("⌕    Получить сведения iPhone", true).apply { setOnClickListener { readIphoneInfo() } }, matchWrap())
         probeButton = actionButton("⌁    Проверить USB-интерфейс", false).apply {
             isEnabled = false
             alpha = 0.55f
@@ -265,7 +267,7 @@ class MainActivity : Activity() {
         page.addView(probeButton, spacedButtonParams())
         page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS 0.4.8  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
+            text = "DROIDTOOLS 0.4.9  ·  DEVICE TOOLS\nЧтение сведений выполняется через usbmuxd и Lockdown с подтверждением доверия на iPhone."
             textSize = 10f
             letterSpacing = 0.025f
             setTextColor(muted)
@@ -417,6 +419,10 @@ class MainActivity : Activity() {
                     status.text = result.first
                     deviceInfo.text = result.second
                     setProbeEnabled(true)
+                    if (result.first.contains("успешно захвачен") && infoAttemptedDeviceId != device.deviceId) {
+                        infoAttemptedDeviceId = device.deviceId
+                        readIphoneInfo()
+                    }
                 }
             }
         }
@@ -602,6 +608,111 @@ class MainActivity : Activity() {
         return hasBulkIn && hasBulkOut
     }
 
+    private fun readIphoneInfo() {
+        val device = currentAppleDevice
+        if (device == null || !usbManager.hasPermission(device)) {
+            status.text = "Сначала подключи iPhone и разреши USB-доступ"
+            scanUsb()
+            return
+        }
+
+        status.text = "Запускаю usbmuxd и запрашиваю сведения iPhone…"
+        deviceInfo.text = "Проверяю наличие компонентов связи и pairing с iPhone. Если на iPhone появится запрос доверия, подтверди его."
+        setProbeEnabled(false)
+
+        ioExecutor.execute {
+            val command = """
+                PREFIX=/data/data/com.termux/files/usr
+                export PREFIX
+                export PATH="\$PREFIX/bin:\$PATH"
+                export LD_LIBRARY_PATH="\$PREFIX/lib"
+                mkdir -p "\$PREFIX/var/run" "\$PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+            """.trimIndent()
+
+            val output = try {
+                val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+                val outputFuture = java.util.concurrent.FutureTask<String> {
+                    process.inputStream.bufferedReader().use { it.readText() }
+                }
+                Thread(outputFuture).apply { isDaemon = true; start() }
+                if (!process.waitFor(65, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    "DROIDTOOLS_ERROR:TIMEOUT\nОперация превысила 65 секунд. Проверь, что iPhone разблокирован и на нём подтверждено доверие."
+                } else {
+                    val text = try { outputFuture.get(3, TimeUnit.SECONDS).trim() } catch (_: Exception) { "Не удалось прочитать вывод команды." }
+                    "Exit code: \${process.exitValue()}\n\$text"
+                }
+            } catch (e: Exception) {
+                e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить KernelSU su")
+            }
+
+            val summary = when {
+                output.contains("TERMUX_PACKAGES_MISSING") ->
+                    "Не найдены компоненты usbmuxd / libimobiledevice.\n\nОдин раз открой Termux и выполни:\npkg update\npkg install usbmuxd libimobiledevice\n\nЗатем вернись сюда и нажми «Получить сведения iPhone»."
+                output.contains("NO_DEVICE_IN_USBMUX") ->
+                    "usbmuxd запущен, но iPhone не появился в его списке.\n\nПроверь, что кабель подключён, iPhone разблокирован, а USB-интерфейс не занят другим приложением.\n\nПодробности:\n\$output"
+                output.contains("PAIRING_REQUIRED_OR_FAILED") ->
+                    "Не удалось завершить pairing.\n\nРазблокируй iPhone, подтверди запрос «Доверять этому компьютеру», затем повтори получение сведений.\n\nПодробности:\n\$output"
+                output.contains("DROIDTOOLS_ERROR:TIMEOUT") ->
+                    "Истекло время ожидания связи с iPhone.\n\n\$output"
+                output.contains("__FIELD__DeviceName=") -> {
+                    val fields = output.lineSequence().filter { it.startsWith("__FIELD__") }
+                        .mapNotNull { line ->
+                            val item = line.removePrefix("__FIELD__").split("=", limit = 2)
+                            if (item.size == 2) item[0] to item[1].trim() else null
+                        }.toMap()
+                    buildString {
+                        append("Информация получена через Lockdown.\n\n")
+                        append("Имя: \${fields["DeviceName"].orEmpty()}\n")
+                        append("Модель: \${fields["ProductType"].orEmpty()}\n")
+                        append("Версия iOS: \${fields["ProductVersion"].orEmpty()}\n")
+                        append("Серийный номер: \${fields["SerialNumber"].orEmpty()}\n")
+                        append("UDID: \${fields["UniqueDeviceID"].orEmpty()}\n")
+                        append("Батарея: \${fields["BatteryCurrentCapacity"]?.let { "\$it%" } ?: "не удалось прочитать"}\n\n")
+                        append("Технический вывод:\n\$output")
+                    }
+                }
+                else -> "Не удалось получить сведения об iPhone.\n\n\$output"
+            }
+
+            runOnUiThread {
+                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                    status.text = if (output.contains("__FIELD__DeviceName=")) "Информация iPhone получена" else "Не удалось прочитать данные iPhone"
+                    deviceInfo.text = summary
+                    setProbeEnabled(true)
+                }
+            }
+        }
+    }
+
     private fun checkRootDiagnostics() {
         status.text = "Проверка Root / KernelSU и USB sysfs…"
         ioExecutor.execute {
@@ -670,7 +781,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.8 · iOS-inspired interface.")
+        append("\n\nDroidTools 0.4.9 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
