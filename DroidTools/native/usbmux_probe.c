@@ -28,6 +28,18 @@ static void print_libusb_error(const char *where, int code) {
     fprintf(stderr, "%s: %s (%d)\n", where, libusb_error_name(code), code);
 }
 
+static void cancel_rx_and_wait(libusb_context *context,
+                               struct libusb_transfer *transfer,
+                               struct rx_state *state) {
+    if (!transfer || state->done) return;
+    libusb_cancel_transfer(transfer);
+    for (int attempt = 0; attempt < 30 && !state->done; ++attempt) {
+        struct timeval timeout = {0, 100000};
+        int rc = libusb_handle_events_timeout_completed(context, &timeout, &state->done);
+        if (rc != 0 && rc != LIBUSB_ERROR_INTERRUPTED) break;
+    }
+}
+
 static int find_mux_target(libusb_device *device,
                            int *configuration_value,
                            int *interface_number,
@@ -214,7 +226,7 @@ static int run_probe(uint8_t bus, uint8_t address) {
     rc = send_packet(handle, ep_out, version_request, sizeof(version_request));
     if (rc != 0) {
         print_libusb_error("send usbmux VERSION", rc);
-        libusb_cancel_transfer(rx);
+        cancel_rx_and_wait(context, rx, &state);
         libusb_release_interface(handle, interface_number);
         goto cleanup;
     }
@@ -229,7 +241,7 @@ static int run_probe(uint8_t bus, uint8_t address) {
     }
     if (!state.done || state.status != LIBUSB_TRANSFER_COMPLETED) {
         fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d\n", state.status, state.actual_length);
-        if (rx) { libusb_cancel_transfer(rx); }
+        cancel_rx_and_wait(context, rx, &state);
         libusb_release_interface(handle, interface_number);
         rc = LIBUSB_ERROR_TIMEOUT;
         goto cleanup;
