@@ -38,9 +38,9 @@ jobs:
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: DroidTools 0.2.0
-          body: "DroidTools 0.2.0 USB diagnostics build. This version detects Apple USB devices and displays USB interface descriptors; it does not yet implement usbmuxd or Lockdown pairing."
+          tag_name: v0.3.0
+          name: DroidTools 0.3.0
+          body: "DroidTools 0.3.0. Adds a check that Android can open and claim the Apple usbmux-style USB interface. It does not yet implement usbmuxd packet exchange or Lockdown pairing."
           files: DroidTools/app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
           overwrite_files: true
