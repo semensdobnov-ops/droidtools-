@@ -229,7 +229,7 @@ class MainActivity : Activity() {
                 val label = "configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
                 val ok = try {
                     val config = configurations[configIndex]
-                    val configured = connection.setConfiguration(config.id)
+                    val configured = connection.setConfiguration(config)
                     attempts += "$label: setConfiguration(${config.id})=$configured"
                     configured && connection.claimInterface(intf, true)
                 } catch (e: Exception) {
