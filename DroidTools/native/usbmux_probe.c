@@ -135,8 +135,8 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
     put_be16(packet + 30, 0x0200);
     return send_packet(handle, endpoint_out, packet, sizeof(packet));
 }
-/* Test the Lockdown listener with SYN/SYN-ACK/ACK, then close the
- * short-lived socket. No pairing request or device data is sent here. */
+/* Exchange a first Lockdown plist request over the usbmux TCP stream.
+ * This deliberately stops before Pair/ValidatePair and TLS. */
 static int probe_lockdown_tcp(libusb_device_handle *handle,
                               uint8_t endpoint_in, uint8_t endpoint_out) {
     const uint16_t source_port = 0xC350;
@@ -186,18 +186,129 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         fprintf(stdout, "LOCKDOWN_TCP_UNEXPECTED flags=0x%02x ack=%u\n", flags, peer_ack);
         return 2;
     }
-    uint32_t next_ack = peer_seq + 1;
+
+    uint32_t send_seq = 1;
+    uint32_t recv_next = peer_seq + 1;
     rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_ack,
-                      source_port, lockdown_port, 1, next_ack, 0x10);
+                      source_port, lockdown_port, send_seq, recv_next, 0x10);
     if (rc != 0) {
         print_libusb_error("send Lockdown TCP ACK", rc);
         return -5;
     }
     fprintf(stdout, "LOCKDOWN_TCP_CONNECTED port=%u peer_seq=%u\n",
             lockdown_port, peer_seq);
-    rc = send_mux_tcp(handle, endpoint_out, 3, peer_mux_ack,
-                      source_port, lockdown_port, 1, next_ack, 0x04);
-    if (rc != 0) print_libusb_error("send Lockdown TCP RST", rc);
+
+    const char *plist =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>QueryType</string>"
+        "</dict></plist>";
+    const uint32_t plist_length = (uint32_t)strlen(plist);
+    unsigned char request[1024];
+    if (plist_length + 4 > sizeof(request)) return -6;
+    put_be32(request, plist_length);
+    memcpy(request + 4, plist, plist_length);
+
+    unsigned char packet[1200];
+    const uint32_t tcp_payload_length = plist_length + 4;
+    const uint32_t mux_packet_length = 36 + tcp_payload_length;
+    memset(packet, 0, mux_packet_length);
+    put_be32(packet, 6);
+    put_be32(packet + 4, mux_packet_length);
+    put_be32(packet + 8, 0xfeedface);
+    put_be16(packet + 12, 3);
+    put_be16(packet + 14, peer_mux_ack);
+    put_be16(packet + 16, source_port);
+    put_be16(packet + 18, lockdown_port);
+    put_be32(packet + 20, send_seq);
+    put_be32(packet + 24, recv_next);
+    packet[28] = 0x50;
+    packet[29] = 0x18; /* PSH | ACK */
+    put_be16(packet + 30, 0x4000);
+    memcpy(packet + 36, request, tcp_payload_length);
+    rc = send_packet(handle, endpoint_out, packet, (int)mux_packet_length);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown QueryType plist", rc);
+        return -7;
+    }
+    send_seq += tcp_payload_length;
+    fprintf(stdout, "LOCKDOWN_QUERYTYPE_SENT bytes=%u\n", plist_length);
+
+    unsigned char stream[8192];
+    size_t stream_length = 0;
+    uint32_t expected_length = 0;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        transferred = 0;
+        rc = libusb_bulk_transfer(handle, endpoint_in, response,
+                                  (int)sizeof(response), &transferred, 5000);
+        if (rc != 0) {
+            print_libusb_error("read Lockdown QueryType response", rc);
+            return -8;
+        }
+        if (transferred < 36 || get_be32(response) != 6 ||
+            get_be32(response + 8) != 0xfaceface) {
+            fprintf(stderr, "LOCKDOWN_RESPONSE_BAD_FRAME bytes=%d\n", transferred);
+            return -9;
+        }
+        packet_length = get_be32(response + 4);
+        tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+        if (packet_length < (uint32_t)(16 + tcp_header_length) ||
+            packet_length > (uint32_t)transferred || tcp_header_length < 20) {
+            fprintf(stderr, "LOCKDOWN_RESPONSE_BAD_LENGTH packet=%u received=%d tcp_header=%u\n",
+                    packet_length, transferred, tcp_header_length);
+            return -10;
+        }
+        peer_mux_ack = get_be16(response + 14);
+        peer_seq = get_be32(response + 20);
+        flags = response[29];
+        size_t payload_offset = 16 + tcp_header_length;
+        size_t payload_length = packet_length - payload_offset;
+        if (flags & 0x04) {
+            fprintf(stdout, "LOCKDOWN_TCP_RESET_BY_DEVICE\n");
+            return -11;
+        }
+        if (payload_length > 0) {
+            if (peer_seq != recv_next) {
+                fprintf(stdout, "LOCKDOWN_TCP_OUT_OF_ORDER expected=%u received=%u\n",
+                        recv_next, peer_seq);
+                return -12;
+            }
+            if (stream_length + payload_length > sizeof(stream)) return -13;
+            memcpy(stream + stream_length, response + payload_offset, payload_length);
+            stream_length += payload_length;
+            recv_next += (uint32_t)payload_length;
+            rc = send_mux_tcp(handle, endpoint_out, 4, peer_mux_ack,
+                              source_port, lockdown_port, send_seq, recv_next, 0x10);
+            if (rc != 0) {
+                print_libusb_error("ACK Lockdown response", rc);
+                return -14;
+            }
+            if (stream_length >= 4 && expected_length == 0) {
+                expected_length = get_be32(stream);
+                if (expected_length == 0 || expected_length > 65536) {
+                    fprintf(stderr, "LOCKDOWN_BAD_PLIST_LENGTH=%u\n", expected_length);
+                    return -15;
+                }
+            }
+            if (expected_length > 0 && stream_length >= (size_t)expected_length + 4) break;
+        } else if ((flags & 0x01) != 0) {
+            recv_next += 1;
+            send_mux_tcp(handle, endpoint_out, 5, peer_mux_ack,
+                         source_port, lockdown_port, send_seq, recv_next, 0x10);
+            return -16;
+        }
+    }
+    if (expected_length == 0 || stream_length < (size_t)expected_length + 4) {
+        fprintf(stderr, "LOCKDOWN_QUERYTYPE_NO_COMPLETE_PLIST received=%zu expected=%u\n",
+                stream_length, expected_length);
+        return -17;
+    }
+    stream[4 + expected_length] = 0;
+    fprintf(stdout, "LOCKDOWN_QUERYTYPE_REPLY bytes=%u\n", expected_length);
+    fprintf(stdout, "LOCKDOWN_PLIST=%s\n", (char *)(stream + 4));
+    send_mux_tcp(handle, endpoint_out, 6, peer_mux_ack,
+                 source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
 
