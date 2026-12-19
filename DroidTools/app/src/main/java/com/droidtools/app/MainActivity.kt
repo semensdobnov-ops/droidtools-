@@ -115,7 +115,7 @@ class MainActivity : Activity() {
             setOnClickListener { checkRootDiagnostics() }
         }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.6 · active USB diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
+            text = "\nDroidTools 0.3.7 · Root USB sysfs diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
             setPadding(0, 16, 0, 0)
@@ -270,13 +270,50 @@ class MainActivity : Activity() {
     }
 
     private fun checkRootDiagnostics() {
-        status.text = "Проверка Root / KernelSU…"
+        status.text = "Проверка Root / KernelSU и USB sysfs…"
+        val command = """
+            id
+            echo "--- Apple USB device nodes ---"
+            found=0
+            for d in /sys/bus/usb/devices/*; do
+              [ -r "$d/idVendor" ] || continue
+              vendor=$(cat "$d/idVendor" 2>/dev/null)
+              [ "$vendor" = "05ac" ] || continue
+              found=1
+              echo "DEVICE: $d"
+              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
+                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+              done
+              bus=$(cat "$d/busnum" 2>/dev/null)
+              dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then
+                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
+                echo "  usbfs node: $node"
+                ls -l "$node" 2>&1
+              fi
+              echo "  INTERFACES:"
+              for i in "$d":*; do
+                [ -d "$i" ] || continue
+                echo "    $i"
+                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                done
+                if [ -L "$i/driver" ]; then
+                  echo "      driver=$(readlink "$i/driver")"
+                else
+                  echo "      driver=(none)"
+                fi
+              done
+            done
+            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
+            echo "--- USB permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
+        """.trimIndent()
         val output = try {
-            val process = ProcessBuilder("su", "-c", "id; echo ---USB-sysfs-read-only---; ls -l /sys/bus/usb/devices 2>&1 | head -30")
-                .redirectErrorStream(true).start()
-            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            if (!process.waitFor(8, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
-                "Root-команда не ответила за 5 секунд."
+                "Root-команда не ответила за 8 секунд."
             } else {
                 val result = process.inputStream.bufferedReader().use { it.readText() }.trim()
                 "Exit code: " + process.exitValue() + "\n" + result
@@ -284,9 +321,11 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
         }
-        status.text = if (output.contains("uid=0")) "Root доступен" else "Root не подтверждён"
-        deviceInfo.text = "Диагностика Root / KernelSU (только чтение):\n\n" + output + "\n\nПроверка не меняет USB-конфигурацию и не отправляет команды iPhone."
+        status.text = if (output.contains("uid=0")) "Root доступен · USB sysfs проверен" else "Root не подтверждён"
+        deviceInfo.text = "KernelSU / USB sysfs — диагностика только для чтения:\n\n" + output +
+            "\n\nНичего не изменялось: конфигурации, разрешения и драйверы USB не переключались."
     }
+
     private fun hasBulkInAndOut(intf: UsbInterface): Boolean {
         var hasIn = false
         var hasOut = false
@@ -328,7 +367,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.6 · активная USB-конфигурация. Сопряжение и данные iOS ещё не получены.")
+        append("\n\nDroidTools 0.3.7 · Root USB sysfs diagnostics.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
