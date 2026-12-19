@@ -457,32 +457,25 @@ class MainActivity : Activity() {
             val endpoints = (0 until intf.endpointCount).joinToString(", ") { index ->
                 val endpoint = intf.getEndpoint(index)
                 val direction = if (endpoint.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
-                val kind = when (endpoint.type) {
-                    UsbConstants.USB_ENDPOINT_XFER_BULK -> "BULK"
-                    UsbConstants.USB_ENDPOINT_XFER_INT -> "INTERRUPT"
-                    UsbConstants.USB_ENDPOINT_XFER_CONTROL -> "CONTROL"
-                    UsbConstants.USB_ENDPOINT_XFER_ISOC -> "ISO"
-                    else -> "TYPE-${endpoint.type}"
-                }
-                "$direction/$kind 0x${endpoint.address.toString(16).uppercase()}"
+                "$direction/${if (endpoint.type == UsbConstants.USB_ENDPOINT_XFER_BULK) "BULK" else "TYPE-${endpoint.type}"} 0x${endpoint.address.toString(16).uppercase()}"
             }
             return "ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints [$endpoints]"
         }
 
-        val allCandidates = configurations.flatMap { config ->
-            (0 until config.interfaceCount).map { index -> config.id to config.getInterface(index) }
-        }.filter { (_, intf) ->
-            intf.interfaceClass == 0xFF &&
-                intf.interfaceSubclass == 0xFE &&
-                intf.interfaceProtocol == 0x02 &&
-                hasBulkInAndOut(intf)
+        val configurationCandidates = configurations.sortedByDescending { it.id }.mapNotNull { config ->
+            val matches = (0 until config.interfaceCount)
+                .map { index -> index to config.getInterface(index) }
+                .filter { (_, intf) -> isAppleMuxInterface(intf) }
+            if (matches.isEmpty()) null else config to matches
         }
 
-        val allCandidatesText = if (allCandidates.isEmpty()) {
-            "В конфигурациях не найден интерфейс Apple usbmux (FF/FE/02 с bulk IN/OUT)."
+        val allCandidatesText = if (configurationCandidates.isEmpty()) {
+            "Apple usbmux-интерфейс (FF/FE/02, два BULK endpoint) не найден ни в одной конфигурации."
         } else {
-            allCandidates.joinToString("\n") { (configurationId, intf) ->
-                "Конфигурация $configurationId: ${interfaceDescription(intf)}"
+            configurationCandidates.joinToString("\n") { (config, matches) ->
+                matches.joinToString("\n") { (index, intf) ->
+                    "Конфигурация ${config.id}, интерфейс ${index + 1}: ${interfaceDescription(intf)}"
+                }
             }
         }
 
@@ -499,47 +492,49 @@ class MainActivity : Activity() {
             return "Не удалось определить активную USB-конфигурацию" to
                 (basicDescription(device) +
                     "\nUSB-путь Android: ${device.deviceName}" +
-                    "\nАктивная конфигурация из sysfs не определена. Не пытаюсь захватывать интерфейсы из других конфигураций, чтобы не вызвать ложный результат." +
-                    "\n\nНайденные usbmux-кандидаты во всех конфигурациях:\n$allCandidatesText" +
+                    "\nАктивная конфигурация из sysfs не определена; переключение не выполнялось." +
+                    "\n\nНайденные usbmux-кандидаты:\n$allCandidatesText" +
                     "\n\nВсе конфигурации:\n$configurationText")
         }
 
-        val candidates = (0 until activeConfiguration.interfaceCount)
-            .map { index -> index to activeConfiguration.getInterface(index) }
-            .filter { (_, intf) ->
-                intf.interfaceClass == 0xFF &&
-                    intf.interfaceSubclass == 0xFE &&
-                    intf.interfaceProtocol == 0x02 &&
-                    hasBulkInAndOut(intf)
-            }
-
-        if (candidates.isEmpty()) {
-            val inactiveCandidates = allCandidates.filter { it.first != activeConfiguration.id }
-            val inactiveText = if (inactiveCandidates.isEmpty()) {
-                "В других конфигурациях подходящие интерфейсы также не найдены."
-            } else {
-                inactiveCandidates.joinToString("\n") { (configurationId, intf) ->
-                    "Конфигурация $configurationId: ${interfaceDescription(intf)}"
-                }
-            }
-            return "В активной конфигурации ${activeConfiguration.id} нет usbmux-интерфейса" to
+        val selected = configurationCandidates.firstOrNull()
+            ?: return "Apple usbmux-интерфейс не найден" to
                 (basicDescription(device) +
-                    "\nUSB-путь Android: ${device.deviceName}" +
                     "\nАктивная конфигурация: ${activeConfiguration.id}" +
-                    "\n\n$allCandidatesText" +
-                    "\n\n$inactiveText" +
-                    "\n\nВсе конфигурации:\n$configurationText" +
-                    "\n\nВажно: раньше приложение искало интерфейсы сразу во всех конфигурациях. Теперь проверяется только активная конфигурация, потому что интерфейсы других конфигураций нельзя корректно захватить до переключения конфигурации.")
-        }
+                    "\n\n$configurationText")
 
+        val targetConfiguration = selected.first
+        val targetInterfaces = selected.second
         val connection = usbManager.openDevice(device)
             ?: return "Не удалось открыть USB-устройство" to
                 "Android разрешил обнаружение iPhone, но UsbManager.openDevice() не вернул соединение.\nUSB-путь: ${device.deviceName}"
 
-        val attempts = mutableListOf<String>()
+        var configurationChanged = false
         var claimed: UsbInterface? = null
+        val attempts = mutableListOf<String>()
+        var configurationResult = "Конфигурация уже активна: ${activeConfiguration.id}"
+
         try {
-            for ((interfaceIndex, intf) in candidates) {
+            if (targetConfiguration.id != activeConfiguration.id) {
+                val changed = try {
+                    connection.setConfiguration(targetConfiguration)
+                } catch (e: Exception) {
+                    attempts += "setConfiguration(${targetConfiguration.id}): ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}"
+                    false
+                }
+                configurationChanged = changed
+                configurationResult = "Переключение конфигурации ${activeConfiguration.id} → ${targetConfiguration.id}: $changed"
+                if (!changed) {
+                    return "Не удалось выбрать usbmux-конфигурацию ${targetConfiguration.id}" to
+                        (basicDescription(device) +
+                            "\n$configurationResult" +
+                            "\n\nКандидаты:\n$allCandidatesText" +
+                            "\n\nПроверка claimInterface не запускалась, потому что конфигурация не переключилась." +
+                            "\n\nВсе конфигурации:\n$configurationText")
+                }
+            }
+
+            for ((interfaceIndex, intf) in targetInterfaces) {
                 val label = "interface ${interfaceIndex + 1} (${interfaceDescription(intf)})"
                 val ok = try {
                     connection.claimInterface(intf, true)
@@ -553,6 +548,15 @@ class MainActivity : Activity() {
                     break
                 }
             }
+
+            if (claimed == null && configurationChanged) {
+                val restored = try {
+                    connection.setConfiguration(activeConfiguration)
+                } catch (_: Exception) {
+                    false
+                }
+                configurationResult += "\nВозврат исходной конфигурации ${activeConfiguration.id}: $restored"
+            }
         } finally {
             claimed?.let {
                 try { connection.releaseInterface(it) } catch (_: Exception) { }
@@ -560,23 +564,42 @@ class MainActivity : Activity() {
             connection.close()
         }
 
-        val candidatesText = candidates.joinToString("\n") { (index, intf) ->
+        val candidateLines = targetInterfaces.joinToString("\n") { (index, intf) ->
             "Interface ${index + 1}: ${interfaceDescription(intf)}"
         }
         val resultText = basicDescription(device) +
             "\nUSB-путь Android: ${device.deviceName}" +
-            "\nАктивная конфигурация: ${activeConfiguration.id}" +
-            "\n\nКандидаты в активной конфигурации:\n$allCandidatesText" +
+            "\nИсходная активная конфигурация: ${activeConfiguration.id}" +
+            "\n$configurationResult" +
+            "\n\nВыбранные usbmux-интерфейсы:\n$candidateLines" +
             "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
             "\n\nВсе конфигурации:\n$configurationText"
 
         return if (claimed != null) {
-            "Apple USB-интерфейс захвачен" to
-                (resultText + "\n\nИнтерфейс успешно открыт. Следующий этап — обмен usbmuxd и Lockdown pairing.")
+            "Apple USB-интерфейс успешно захвачен" to
+                (resultText + "\n\nAndroid открыл нужную конфигурацию и захватил интерфейс. Следующий этап — обмен usbmuxd и Lockdown pairing.")
         } else {
             "Не удалось захватить Apple USB-интерфейс" to
-                (resultText + "\n\nПроверка ограничена активной конфигурацией. Системные драйверы и конфигурация USB не менялись.")
+                (resultText + "\n\nКонфигурация не оставлена изменённой, если захват интерфейса не удался.")
         }
+    }
+
+    private fun isAppleMuxInterface(intf: UsbInterface): Boolean {
+        if (intf.interfaceClass != 0xFF ||
+            intf.interfaceSubclass != 0xFE ||
+            intf.interfaceProtocol != 0x02 ||
+            intf.endpointCount != 2
+        ) return false
+
+        var hasBulkIn = false
+        var hasBulkOut = false
+        for (i in 0 until intf.endpointCount) {
+            val endpoint = intf.getEndpoint(i)
+            if (endpoint.type != UsbConstants.USB_ENDPOINT_XFER_BULK) return false
+            if (endpoint.direction == UsbConstants.USB_DIR_IN) hasBulkIn = true
+            if (endpoint.direction == UsbConstants.USB_DIR_OUT) hasBulkOut = true
+        }
+        return hasBulkIn && hasBulkOut
     }
 
     private fun checkRootDiagnostics() {
