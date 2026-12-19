@@ -606,8 +606,12 @@ class MainActivity : Activity() {
 
         val dir = nativeDir.absolutePath
         val binPath = binary.absolutePath
-        val command = "chmod 755 '$binPath' '$dir/libusb1.0.so' && " +
-            "export LD_LIBRARY_PATH='$dir' && '$binPath' $bus $address"
+        val rootDir = "/data/local/tmp/droidtools"
+        val command = "mkdir -p '$rootDir' && " +
+            "cp '$binPath' '$rootDir/droidmux_probe' && " +
+            "cp '$dir/libusb1.0.so' '$rootDir/libusb1.0.so' && " +
+            "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
+            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address"
         val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         val outputTask = FutureTask<String> {
             process.inputStream.bufferedReader().use { it.readText().trim() }
