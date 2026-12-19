@@ -621,8 +621,12 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
 
         ioExecutor.execute {
-            val result = try {
-                val activeConfig = readActiveConfigurationId(device)
+            val activeConfig = try {
+                readActiveConfigurationId(device)
+            } catch (e: Exception) {
+                null
+            }
+            val result: Any = try {
                 UsbMuxClient.listDevices(usbManager, device, activeConfig)
             } catch (e: Exception) {
                 null to (e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей"))
