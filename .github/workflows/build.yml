@@ -26,6 +26,27 @@ jobs:
       - name: Extract project
         run: unzip -o DroidTools-starter.zip
 
+      - name: Fix Java and Kotlin targets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("DroidTools/app/build.gradle.kts")
+          s = p.read_text()
+
+          s = s.replace(
+              'versionName = "0.1.0"\n    }\n}',
+              'versionName = "0.1.0"\n    }\n\n'
+              '    compileOptions {\n'
+              '        sourceCompatibility = JavaVersion.VERSION_17\n'
+              '        targetCompatibility = JavaVersion.VERSION_17\n'
+              '    }\n}'
+          )
+
+          s += '\n\nkotlin {\n    jvmToolchain(17)\n}\n'
+          p.write_text(s)
+          PY
+
       - name: Build APK
         run: gradle -p DroidTools assembleDebug
 
