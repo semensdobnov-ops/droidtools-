@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,19 +25,24 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Upload source
-        uses: actions/upload-artifact@v4
-        with:
-          name: DroidTools-Source
-          path: DroidTools/
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Build APK
         run: gradle -p DroidTools assembleDebug
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DroidTools-APK
           path: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0
+          name: DroidTools 0.2.0
+          body: "DroidTools 0.2.0 USB diagnostics build. This version detects Apple USB devices and displays USB interface descriptors; it does not yet implement usbmuxd or Lockdown pairing."
+          files: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
