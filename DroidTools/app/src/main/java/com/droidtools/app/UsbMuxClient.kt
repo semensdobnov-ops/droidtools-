@@ -92,17 +92,15 @@ internal object UsbMuxClient {
                     val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
                     val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
 
-                    val connectReply = exchangeMuxPacket(
+                    val connectResult = exchangeMuxResult(
                         connection, input, output,
                         muxPlistPacket("Connect", 2, """
                             <key>DeviceID</key><integer>$deviceId</integer>
                             <key>PortNumber</key><integer>32498</integer>
                         """.trimIndent())
                     )
-                    val resultCode = Regex("<key>Number</key>\\s*<integer>(\\d+)</integer>")
-                        .find(connectReply)?.groupValues?.get(1)?.toIntOrNull()
-                    if (resultCode != 0) {
-                        throw IllegalStateException("usbmux Connect отклонён: Result=${resultCode ?: "не указан"}; ${connectReply.take(240)}")
+                    if (connectResult != 0) {
+                        throw IllegalStateException("usbmux Connect отклонён: Result=$connectResult")
                     }
 
                     val query = """<?xml version="1.0" encoding="UTF-8"?>
@@ -152,23 +150,24 @@ $fields
             .putInt(16 + body.size).putInt(1).putInt(8).putInt(tag).put(body).array()
     }
 
-    private fun exchangeMuxPacket(
+    /** usbmux Connect replies with a binary Result packet (message type 1), not a plist packet. */
+    private fun exchangeMuxResult(
         connection: UsbDeviceConnection,
         input: android.hardware.usb.UsbEndpoint,
         output: android.hardware.usb.UsbEndpoint,
         request: ByteArray
-    ): String {
+    ): Int {
         writeBulk(connection, output, request)
         val header = readExact(connection, input, 16)
         val parsed = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
         val total = parsed.int
         val version = parsed.int
         val message = parsed.int
-        parsed.int
-        if (total < 16 || total > 1024 * 1024 || version != 1 || message != 8) {
+        parsed.int // tag
+        if (total != 20 || version != 1 || message != 1) {
             throw IllegalStateException("Некорректный ответ usbmux Connect (length=$total, version=$version, message=$message)")
         }
-        return readExact(connection, input, total - 16).toString(Charsets.UTF_8)
+        return ByteBuffer.wrap(readExact(connection, input, 4)).order(ByteOrder.LITTLE_ENDIAN).int
     }
 
     private fun readLengthPrefixed(
