@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.7.3-Signed-APK
+          name: DroidTools-0.7.4-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.7.3
-          name: DroidTools 0.7.3
-          body: "DroidTools 0.7.3. Builds and packages an ARM64 libusb helper. The app extracts and runs an ARM64 libusb helper through KernelSU, negotiates usbmux v2, and probes the Lockdown TCP listener on port 62078, then sends a framed Lockdown QueryType plist request over usbmux TCP with ACK-only usbmux TCP data frames with the protocol's fixed window value, addressing the device reset seen after QueryType. Pairing/ValidatePair, TLS, and full device information retrieval remain future work. Signed with the persistent DroidTools signing key."
+          tag_name: v0.7.4
+          name: DroidTools 0.7.4
+          body: "DroidTools 0.7.4. Builds and packages an ARM64 libusb helper. The app extracts and runs an ARM64 libusb helper through KernelSU, negotiates usbmux v2, and probes the Lockdown TCP listener on port 62078, then sends a framed Lockdown QueryType plist request over usbmux TCP with ACK-only usbmux TCP data frames with the protocol's fixed window value, addressing the device reset seen after QueryType. The native Lockdown probe now requests DevicePublicKey after QueryType; certificate generation, Pair/ValidatePair, TLS, and full device information retrieval remain future work. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
