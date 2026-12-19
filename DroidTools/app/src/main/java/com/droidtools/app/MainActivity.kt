@@ -447,12 +447,12 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        }.joinToString("\n\\n")
+        }.joinToString("\n\n")
 
         if (candidates.isEmpty()) {
             status.text = "Apple usbmux-интерфейс не найден в конфигурациях"
             deviceInfo.text = basicDescription(device) +
-                "\nUSB configurations: ${device.configurationCount}\\n\\n$configurationText"
+                "\nUSB configurations: ${device.configurationCount}\n\n$configurationText"
             return
         }
 
@@ -517,7 +517,7 @@ class MainActivity : Activity() {
     private fun checkRootDiagnostics() {
         status.text = "Проверка Root / KernelSU и USB sysfs…"
         ioExecutor.execute {
-            val command = "id; echo USB_DEVICE_IDENTIFIERS; grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1; echo INTERFACE_DRIVER_LINKS; ls -l /sys/bus/usb/devices/*:*/driver 2>&1; echo USBFS_PERMISSIONS; ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30"
+            val command = "id; echo USB_DEVICE_IDENTIFIERS; grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1; echo INTERFACE_DESCRIPTORS; grep -H . /sys/bus/usb/devices/*:*/bInterfaceNumber /sys/bus/usb/devices/*:*/bInterfaceClass /sys/bus/usb/devices/*:*/bInterfaceSubClass /sys/bus/usb/devices/*:*/bInterfaceProtocol 2>&1; echo INTERFACE_DRIVER_LINKS; ls -l /sys/bus/usb/devices/*:*/driver 2>&1; echo USBFS_PERMISSIONS; ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30"
             val output = try {
                 val process = ProcessBuilder("su", "-c", command)
                     .redirectErrorStream(true).start()
@@ -528,7 +528,7 @@ class MainActivity : Activity() {
                     "Root-команда превысила лимит 10 секунд."
                 } else {
                     val result = try { outputFuture.get(2, TimeUnit.SECONDS).trim() } catch (_: Exception) { "Не удалось прочитать вывод команды." }
-                    "Exit code: " + process.exitValue() + "\\n" + result
+                    "Exit code: " + process.exitValue() + "\n" + result
                 }
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
@@ -536,7 +536,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing) {
                     status.text = if (output.contains("uid=0")) "Root доступен · USB sysfs проверен" else "Root не подтверждён"
-                    deviceInfo.text = "KernelSU / USB sysfs — диагностика только для чтения:\\n\\n" + output + "\\n\\nНастройки USB и драйверы не изменялись."
+                    deviceInfo.text = "KernelSU / USB sysfs — диагностика только для чтения:\n\n" + output + "\n\nНастройки USB и драйверы не изменялись."
                 }
             }
         }
@@ -582,7 +582,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.4 · iOS-inspired interface.")
+        append("\n\nDroidTools 0.4.5 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
