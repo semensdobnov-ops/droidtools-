@@ -18,6 +18,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
@@ -172,15 +173,13 @@ class MainActivity : Activity() {
         }
 
         val configurations = (0 until device.configurationCount).map { device.getConfiguration(it) }
-        val candidates = configurations.flatMapIndexed { configIndex, config ->
-            (0 until config.interfaceCount).map { interfaceIndex ->
-                Triple(configIndex, interfaceIndex, config.getInterface(interfaceIndex))
-            }.filter { (_, _, intf) ->
-                intf.interfaceClass == 0xFF &&
-                    intf.interfaceSubclass == 0xFE &&
-                    intf.interfaceProtocol == 0x02 &&
-                    hasBulkInAndOut(intf)
-            }
+        val candidates = (0 until device.interfaceCount).map { interfaceIndex ->
+            interfaceIndex to device.getInterface(interfaceIndex)
+        }.filter { (_, intf) ->
+            intf.interfaceClass == 0xFF &&
+                intf.interfaceSubclass == 0xFE &&
+                intf.interfaceProtocol == 0x02 &&
+                hasBulkInAndOut(intf)
         }
 
         val configurationText = configurations.mapIndexed { index, config ->
