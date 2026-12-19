@@ -310,8 +310,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
     /* Fetch the device public key. Pairing certificates must be bound to this key. */
     const char *get_key_plist =
-        "<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>"
-        "<plist version=\\"1.0\\"><dict>"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
         "<key>Label</key><string>DroidTools</string>"
         "<key>Request</key><string>GetValue</string>"
         "<key>Key</key><string>DevicePublicKey</string>"
@@ -344,7 +344,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         return -19;
     }
     send_seq += key_payload_length;
-    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_REQUEST_SENT bytes=%u\\n", get_key_length);
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_REQUEST_SENT bytes=%u\n", get_key_length);
 
     unsigned char key_stream[8192];
     size_t key_stream_length = 0;
@@ -360,14 +360,14 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         }
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
-            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_FRAME bytes=%d\\n", transferred);
+            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_FRAME bytes=%d\n", transferred);
             return -21;
         }
         packet_length = get_be32(response + 4);
         tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
         if (packet_length < (uint32_t)(16 + tcp_header_length) ||
             packet_length > (uint32_t)transferred || tcp_header_length < 20) {
-            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_LENGTH packet=%u received=%d\\n",
+            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_LENGTH packet=%u received=%d\n",
                     packet_length, transferred);
             return -22;
         }
@@ -377,12 +377,12 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         payload_offset = 16 + tcp_header_length;
         payload_length = packet_length - payload_offset;
         if (flags & 0x04) {
-            fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_RESET_BY_DEVICE\\n");
+            fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_RESET_BY_DEVICE\n");
             return -23;
         }
         if (payload_length > 0) {
             if (peer_seq != recv_next) {
-                fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_OUT_OF_ORDER expected=%u received=%u\\n",
+                fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_OUT_OF_ORDER expected=%u received=%u\n",
                         recv_next, peer_seq);
                 return -24;
             }
@@ -399,7 +399,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             if (key_stream_length >= 4 && key_expected_length == 0) {
                 key_expected_length = get_be32(key_stream);
                 if (key_expected_length == 0 || key_expected_length > sizeof(key_stream) - 5) {
-                    fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_PLIST_LENGTH=%u\\n", key_expected_length);
+                    fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_PLIST_LENGTH=%u\n", key_expected_length);
                     return -27;
                 }
             }
@@ -411,7 +411,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         }
     }
     if (!key_reply_complete) {
-        fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_NO_COMPLETE_PLIST received=%zu expected=%u\\n",
+        fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_NO_COMPLETE_PLIST received=%zu expected=%u\n",
                 key_stream_length, key_expected_length);
         return -28;
     }
@@ -421,14 +421,14 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     const char *data_start = key_tag ? strstr(key_tag, "<data>") : NULL;
     const char *data_end = data_start ? strstr(data_start + 6, "</data>") : NULL;
     if (!data_start || !data_end || data_end <= data_start + 6) {
-        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_MISSING_OR_NOT_DATA\\n");
-        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST=%s\\n", key_xml);
+        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_MISSING_OR_NOT_DATA\n");
+        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST=%s\n", key_xml);
         return -29;
     }
     size_t public_key_base64_length = (size_t)(data_end - (data_start + 6));
-    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_FOUND base64_chars=%zu\\n",
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_FOUND base64_chars=%zu\n",
             public_key_base64_length);
-    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\\n");
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
     send_mux_tcp(handle, endpoint_out, 9, peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
