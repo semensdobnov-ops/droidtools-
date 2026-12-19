@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var deviceInfo: TextView
     private lateinit var probeButton: Button
     private var currentAppleDevice: UsbDevice? = null
+    private var darkTheme = false
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
 
@@ -62,6 +63,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
+        darkTheme = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("dark_theme", false)
         buildUi()
         val filter = IntentFilter().apply {
             addAction(permissionAction)
@@ -78,19 +80,20 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val ink = Color.rgb(25, 30, 48)
-        val muted = Color.rgb(112, 120, 143)
-        window.statusBarColor = Color.rgb(229, 233, 248)
-        window.navigationBarColor = Color.rgb(229, 233, 248)
+        val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(25, 30, 48)
+        val muted = if (darkTheme) Color.rgb(160, 169, 193) else Color.rgb(112, 120, 143)
+        val pageTop = if (darkTheme) Color.rgb(13, 16, 29) else Color.rgb(229, 233, 248)
+        window.statusBarColor = pageTop
+        window.navigationBarColor = pageTop
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        window.decorView.systemUiVisibility = if (darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(30))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(229, 233, 248), Color.rgb(242, 239, 250), Color.rgb(224, 237, 250))
+                if (darkTheme) intArrayOf(Color.rgb(13, 16, 29), Color.rgb(25, 22, 43), Color.rgb(15, 28, 43)) else intArrayOf(Color.rgb(229, 233, 248), Color.rgb(242, 239, 250), Color.rgb(224, 237, 250))
             )
         }
 
@@ -131,14 +134,30 @@ class MainActivity : Activity() {
         header.addView(mark)
         header.addView(heading)
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(Button(this).apply {
+            text = if (darkTheme) "☀ Светлая" else "☾ Тёмная"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(ink)
+            background = rounded(if (darkTheme) Color.rgb(43, 46, 67) else Color.rgb(255, 255, 255), 24)
+            setPadding(dp(9), 0, dp(9), 0)
+            minHeight = dp(38)
+            stateListAnimator = null
+            setOnClickListener {
+                darkTheme = !darkTheme
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("dark_theme", darkTheme).apply()
+                buildUi()
+                scanUsb()
+            }
+        })
         header.addView(TextView(this).apply {
             text = "● LIVE"
             textSize = 10f
             letterSpacing = 0.08f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(49, 142, 111))
+            setTextColor(if (darkTheme) Color.rgb(117, 230, 185) else Color.rgb(49, 142, 111))
             setPadding(dp(11), dp(8), dp(11), dp(8))
-            background = rounded(Color.rgb(224, 246, 238), 30)
+            background = rounded(if (darkTheme) Color.rgb(35, 65, 60) else Color.rgb(224, 246, 238), 30)
         })
         page.addView(header)
 
@@ -214,9 +233,9 @@ class MainActivity : Activity() {
             text = "USB"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(74, 91, 153))
+            setTextColor(if (darkTheme) Color.rgb(177, 190, 255) else Color.rgb(74, 91, 153))
             gravity = Gravity.CENTER
-            background = rounded(Color.rgb(235, 239, 255), 10)
+            background = rounded(if (darkTheme) Color.rgb(48, 51, 79) else Color.rgb(235, 239, 255), 10)
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(32))
         })
         infoHeader.addView(TextView(this).apply {
@@ -228,7 +247,7 @@ class MainActivity : Activity() {
         })
         infoCard.addView(infoHeader)
         val separator = View(this).apply {
-            setBackgroundColor(Color.rgb(232, 235, 244))
+            setBackgroundColor(if (darkTheme) Color.rgb(57, 61, 82) else Color.rgb(232, 235, 244))
         }
         infoCard.addView(separator, LinearLayout.LayoutParams(-1, dp(1)).apply {
             topMargin = dp(15)
@@ -238,7 +257,7 @@ class MainActivity : Activity() {
             text = "Подключи iPhone кабелем USB-C — Lightning."
             textSize = 13f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setTextColor(Color.rgb(65, 72, 94))
+            setTextColor(if (darkTheme) Color.rgb(210, 216, 235) else Color.rgb(65, 72, 94))
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
@@ -264,10 +283,10 @@ class MainActivity : Activity() {
         page.addView(rootButton, spacedButtonParams())
 
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS 0.4.2  •  USB DIAGNOSTICS\nПроверка USB пока не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing будет добавлена отдельно."
+            text = "DROIDTOOLS 0.4.3  •  USB DIAGNOSTICS\nПроверка USB пока не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing будет добавлена отдельно."
             textSize = 10f
             letterSpacing = 0.03f
-            setTextColor(Color.rgb(125, 132, 153))
+            setTextColor(if (darkTheme) Color.rgb(137, 147, 177) else Color.rgb(125, 132, 153))
             setPadding(dp(8), dp(24), dp(8), 0)
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -289,13 +308,13 @@ class MainActivity : Activity() {
                 textSize = 9f
                 letterSpacing = 0.15f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.rgb(133, 139, 162))
+                setTextColor(if (darkTheme) Color.rgb(137, 147, 177) else Color.rgb(133, 139, 162))
             })
             addView(TextView(this@MainActivity).apply {
                 text = title
                 textSize = 18f
                 typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                setTextColor(Color.rgb(31, 37, 57))
+                setTextColor(if (darkTheme) Color.rgb(240, 242, 255) else Color.rgb(31, 37, 57))
                 setPadding(0, dp(3), 0, 0)
             })
         }
@@ -306,7 +325,7 @@ class MainActivity : Activity() {
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), Color.argb(120, 255, 255, 255))
+            setStroke(dp(1), if (darkTheme) Color.rgb(74, 79, 108) else Color.argb(120, 255, 255, 255))
         }
 
     private fun panel(): LinearLayout = LinearLayout(this).apply {
@@ -314,10 +333,10 @@ class MainActivity : Activity() {
         setPadding(dp(17), dp(17), dp(17), dp(17))
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.argb(247, 255, 255, 255), Color.argb(226, 248, 249, 255))
+            if (darkTheme) intArrayOf(Color.rgb(38, 42, 63), Color.rgb(29, 33, 52)) else intArrayOf(Color.argb(247, 255, 255, 255), Color.argb(226, 248, 249, 255))
         ).apply {
             cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), Color.argb(190, 255, 255, 255))
+            setStroke(dp(1), if (darkTheme) Color.rgb(67, 73, 101) else Color.argb(190, 255, 255, 255))
         }
         elevation = dp(3).toFloat()
     }
@@ -335,7 +354,7 @@ class MainActivity : Activity() {
         textSize = 14f
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (primary) Color.WHITE else Color.rgb(49, 57, 82))
+        setTextColor(if (primary) Color.WHITE else if (darkTheme) Color.rgb(239, 242, 255) else Color.rgb(49, 57, 82))
         background = if (primary) {
             GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -344,10 +363,10 @@ class MainActivity : Activity() {
         } else {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(250, 255, 255, 255), Color.argb(232, 244, 246, 253))
+                if (darkTheme) intArrayOf(Color.rgb(43, 47, 69), Color.rgb(33, 37, 57)) else intArrayOf(Color.argb(250, 255, 255, 255), Color.argb(232, 244, 246, 253))
             ).apply {
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.argb(210, 255, 255, 255))
+                setStroke(dp(1), if (darkTheme) Color.rgb(71, 76, 105) else Color.argb(210, 255, 255, 255))
             }
         }
         elevation = dp(2).toFloat()
