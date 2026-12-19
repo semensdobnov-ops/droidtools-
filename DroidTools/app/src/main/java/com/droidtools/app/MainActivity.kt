@@ -14,9 +14,12 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -277,12 +280,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
         })
-        setContentView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(page)
-        })
+            isVerticalScrollBarEnabled = false
+        }
+        setContentView(scroll)
+        animateEntrance(page)
     }
 
     private fun sectionTitle(title: String, eyebrow: String): LinearLayout =
@@ -341,23 +347,51 @@ class MainActivity : Activity() {
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         setTextColor(if (primary) Color.WHITE else if (darkTheme) Color.rgb(239, 242, 255) else Color.rgb(49, 57, 82))
-        background = if (primary) {
+        val shape = if (primary) {
             GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(67, 105, 247), Color.rgb(125, 91, 235))
-            ).apply { cornerRadius = dp(18).toFloat() }
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(56, 112, 255), Color.rgb(112, 78, 238), Color.rgb(160, 76, 224))
+            ).apply { cornerRadius = dp(20).toFloat() }
         } else {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.rgb(43, 47, 69), Color.rgb(33, 37, 57)) else intArrayOf(Color.argb(250, 255, 255, 255), Color.argb(232, 244, 246, 253))
+                if (darkTheme) intArrayOf(Color.rgb(42, 48, 75), Color.rgb(29, 34, 55)) else intArrayOf(Color.WHITE, Color.rgb(239, 242, 251))
             ).apply {
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), if (darkTheme) Color.rgb(71, 76, 105) else Color.argb(210, 255, 255, 255))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), if (darkTheme) Color.rgb(79, 88, 130) else Color.rgb(222, 227, 243))
             }
         }
-        elevation = dp(2).toFloat()
-        minHeight = dp(56)
+        background = RippleDrawable(
+            ColorStateList.valueOf(if (primary) Color.argb(65, 255, 255, 255) else Color.argb(35, 104, 125, 220)),
+            shape,
+            null
+        )
+        elevation = dp(3).toFloat()
+        minHeight = dp(58)
         stateListAnimator = null
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.975f).scaleY(0.975f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(170).start()
+            }
+            false
+        }
+    }
+
+    private fun animateEntrance(container: LinearLayout) {
+        for (index in 0 until container.childCount) {
+            val child = container.getChildAt(index)
+            child.alpha = 0f
+            child.translationY = dp(12).toFloat()
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay((index * 34L).coerceAtMost(340L))
+                .setDuration(360)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.7f))
+                .start()
+        }
     }
 
     private fun setProbeEnabled(enabled: Boolean) {
