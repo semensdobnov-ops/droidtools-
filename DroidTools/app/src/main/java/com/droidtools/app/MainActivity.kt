@@ -24,6 +24,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -397,35 +399,8 @@ class MainActivity : Activity() {
     }
 
     private fun checkAppleMuxInterface() {
-        val device = currentAppleDevice
-        if (device == null || !usbManager.hasPermission(device)) {
-            status.text = "Сначала подключи iPhone и разреши USB-доступ"
-            scanUsb()
-            return
-        }
-
-        status.text = "Проверяю USB-интерфейсы iPhone…"
-        setProbeEnabled(false)
-        ioExecutor.execute {
-            val result = try {
-                performAppleMuxInterfaceCheck(device)
-            } catch (e: Exception) {
-                "Ошибка USB-проверки" to (
-                    e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
-                )
-            }
-            runOnUiThread {
-                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    status.text = result.first
-                    deviceInfo.text = result.second
-                    setProbeEnabled(true)
-                    if (result.first.contains("успешно захвачен") && infoAttemptedDeviceId != device.deviceId) {
-                        infoAttemptedDeviceId = device.deviceId
-                        readIphoneInfo()
-                    }
-                }
-            }
-        }
+        // Native libusb/KernelSU owns configuration selection and driver detach.
+        readIphoneInfo()
     }
 
     private fun readActiveConfigurationId(device: UsbDevice): Int? {
@@ -608,6 +583,51 @@ class MainActivity : Activity() {
         return hasBulkIn && hasBulkOut
     }
 
+    private fun runNativeUsbMuxProbe(device: UsbDevice): String {
+        val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
+            ?: throw IllegalStateException("Не удалось определить USB bus/device из ${device.deviceName}")
+        val bus = match.groupValues[1].toIntOrNull()
+            ?: throw IllegalStateException("Некорректный номер USB bus")
+        val address = match.groupValues[2].toIntOrNull()
+            ?: throw IllegalStateException("Некорректный номер USB device")
+
+        val nativeDir = File(filesDir, "native/arm64-v8a")
+        if (!nativeDir.exists() && !nativeDir.mkdirs()) {
+            throw IllegalStateException("Не удалось создать каталог нативного транспорта")
+        }
+        val binary = File(nativeDir, "droidmux_probe")
+        val library = File(nativeDir, "libusb1.0.so")
+        assets.open("native/arm64-v8a/droidmux_probe").use { input ->
+            binary.outputStream().use { output -> input.copyTo(output) }
+        }
+        assets.open("native/arm64-v8a/libusb1.0.so").use { input ->
+            library.outputStream().use { output -> input.copyTo(output) }
+        }
+
+        val dir = nativeDir.absolutePath
+        val binPath = binary.absolutePath
+        val command = "chmod 755 '$binPath' '$dir/libusb1.0.so' && " +
+            "export LD_LIBRARY_PATH='$dir' && '$binPath' $bus $address"
+        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        val outputTask = FutureTask<String> {
+            process.inputStream.bufferedReader().use { it.readText().trim() }
+        }
+        Thread(outputTask, "DroidTools-native-usbmux-output").apply {
+            isDaemon = true
+            start()
+        }
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IllegalStateException("Нативная проверка USB превысила лимит 30 секунд")
+        }
+        val output = try {
+            outputTask.get(2, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            "Не удалось прочитать вывод нативного транспорта"
+        }
+        return "Exit code: ${process.exitValue()}\\n$output"
+    }
+
     private fun readIphoneInfo() {
         val device = currentAppleDevice
         if (device == null || !usbManager.hasPermission(device)) {
@@ -615,24 +635,25 @@ class MainActivity : Activity() {
             scanUsb()
             return
         }
-        status.text = "Проверяю протокол usbmux…"
-        deviceInfo.text = "Первый этап: согласование версии usbmux с iPhone. После него нужен встроенный TCP-транспорт usbmuxd для подключения к Lockdown."
+
+        status.text = "Запускаю нативный USBMux через KernelSU…"
+        deviceInfo.text = "Встроенный ARM64 libusb откроет Apple USB-устройство с правами KernelSU, выберет конфигурацию с usbmux и выполнит стартовый протокольный обмен. Termux не требуется."
         setProbeEnabled(false)
+
         ioExecutor.execute {
-            val activeConfig = try { readActiveConfigurationId(device) } catch (_: Exception) { null }
-            val result: Any = try {
-                UsbMuxClient.probeMux(usbManager, device, activeConfig)
+            val result = try {
+                runNativeUsbMuxProbe(device)
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    if (result is UsbMuxClient.MuxHandshake) {
+                    if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         status.text = "Протокол usbmux отвечает"
-                        deviceInfo.text = "usbmux handshake: успешно\\nВерсия протокола: ${result.protocolMajor}.${result.protocolMinor}\\nUSB-интерфейс: ${result.interfaceId}\\n\\nЭто подтверждает обмен с iPhone на транспортном уровне. Следующий этап — встроенный TCP-over-USB движок usbmuxd, затем Lockdown pairing/TLS и чтение сведений устройства."
+                        deviceInfo.text = "Нативный USB-транспорт: успешно\\n$result\\n\\nКонфигурация и интерфейс выбраны через libusb/KernelSU. Следующий этап — встроенный TCP-over-USB transport, затем Lockdown pairing/TLS и чтение разрешённых сведений iPhone."
                     } else {
                         status.text = "Не удалось согласовать usbmux"
-                        deviceInfo.text = "DroidTools не получил корректный ответ на стартовый usbmux VERSION-запрос.\\n\\n$result\\n\\nИнтерфейс Apple найден, но обмен ещё не подтверждён. Оставь iPhone разблокированным и экран включённым."
+                        deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\\n\\n$result\\n\\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
                     }
                     setProbeEnabled(true)
                 }
