@@ -14,6 +14,11 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
+    private lateinit var probeButton: Button
     private var currentAppleDevice: UsbDevice? = null
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
@@ -72,71 +78,167 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        window.statusBarColor = Color.rgb(244, 246, 250)
+        window.navigationBarColor = Color.rgb(244, 246, 250)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 48, 36, 32)
-            setBackgroundColor(0xFF101318.toInt())
+            setPadding(dp(22), dp(22), dp(22), dp(28))
+            setBackgroundColor(Color.rgb(244, 246, 250))
         }
-        val title = TextView(this).apply {
-            text = "DroidTools"
-            textSize = 30f
-            setTextColor(0xFFFFFFFF.toInt())
+
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val subtitle = TextView(this).apply {
-            text = "iPhone tools · Android host"
-            textSize = 14f
-            setTextColor(0xFFADB7C4.toInt())
-            setPadding(0, 6, 0, 24)
+        val logo = TextView(this).apply {
+            text = "D"
+            textSize = 23f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(22, 112, 245), 18)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), 0, 0, 0)
+        }
+        brandText.addView(TextView(this).apply {
+            text = "DroidTools"
+            textSize = 25f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(Color.rgb(25, 31, 43))
+        })
+        brandText.addView(TextView(this).apply {
+            text = "iPhone management"
+            textSize = 13f
+            setTextColor(Color.rgb(120, 130, 145))
+        })
+        brandRow.addView(logo)
+        brandRow.addView(brandText)
+        page.addView(brandRow)
+
+        page.addView(TextView(this).apply {
+            text = "Устройство"
+            textSize = 21f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 34, 47))
+            setPadding(0, dp(30), 0, dp(12))
+        })
+
+        val statusCard = panel()
         status = TextView(this).apply {
             text = "Проверка USB…"
-            textSize = 17f
-            setTextColor(0xFF8FE3B0.toInt())
-            setPadding(0, 12, 0, 16)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(30, 105, 75))
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = rounded(Color.rgb(231, 247, 239), 16)
         }
+        statusCard.addView(status, LinearLayout.LayoutParams(-1, -2))
+        page.addView(statusCard, matchWrap())
+
+        page.addView(TextView(this).apply {
+            text = "Информация"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 34, 47))
+            setPadding(0, dp(22), 0, dp(10))
+        })
+        val infoCard = panel()
         deviceInfo = TextView(this).apply {
             text = "Подключи iPhone кабелем USB-C — Lightning."
             textSize = 14f
-            setTextColor(0xFFE7EAF0.toInt())
-            setPadding(0, 8, 0, 24)
+            setTextColor(Color.rgb(67, 77, 93))
+            setLineSpacing(dp(3).toFloat(), 1f)
         }
-        val scanButton = Button(this).apply {
-            text = "Найти iPhone"
+        infoCard.addView(deviceInfo, matchWrap())
+        page.addView(infoCard, matchWrap())
+
+        page.addView(TextView(this).apply {
+            text = "Инструменты"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(27, 34, 47))
+            setPadding(0, dp(22), 0, dp(10))
+        })
+
+        val scanButton = actionButton("Найти iPhone", true).apply {
             setOnClickListener { scanUsb() }
         }
-        val probeButton = Button(this).apply {
-            text = "Проверить Apple USB-интерфейс"
+        page.addView(scanButton, matchWrap())
+
+        probeButton = actionButton("Проверить Apple USB-интерфейс", false).apply {
             isEnabled = false
-            setOnClickListener { checkAppleMuxInterface() }
+            alpha = 0.55f
             tag = "probe"
+            setOnClickListener { checkAppleMuxInterface() }
         }
-        val rootButton = Button(this).apply {
-            text = "Проверить Root / KernelSU"
+        page.addView(probeButton, spacedButtonParams())
+
+        val rootButton = actionButton("Проверить Root / KernelSU", false).apply {
             setOnClickListener { checkRootDiagnostics() }
         }
-        val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.9 · Root USB sysfs diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
-            textSize = 13f
-            setTextColor(0xFFADB7C4.toInt())
-            setPadding(0, 16, 0, 0)
+        page.addView(rootButton, spacedButtonParams())
+
+        page.addView(TextView(this).apply {
+            text = "DroidTools 0.4.1  ·  USB diagnostics\nПроверка USB не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing будет добавлена отдельно."
+            textSize = 12f
+            setTextColor(Color.rgb(133, 142, 155))
+            setPadding(dp(4), dp(22), dp(4), 0)
+            gravity = Gravity.CENTER
+        })
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(page)
+        })
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
         }
-        page.addView(title)
-        page.addView(subtitle)
-        page.addView(status)
-        page.addView(deviceInfo)
-        page.addView(scanButton)
-        page.addView(probeButton)
-        page.addView(rootButton)
-        page.addView(note)
-        setContentView(ScrollView(this).apply { addView(page) })
+
+    private fun panel(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(17), dp(17), dp(17), dp(17))
+        background = rounded(Color.WHITE, 22)
+        elevation = dp(2).toFloat()
+    }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    )
+
+    private fun spacedButtonParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
+    ).apply { topMargin = dp(10) }
+
+    private fun actionButton(label: String, primary: Boolean): Button = Button(this).apply {
+        text = label
+        textSize = 14f
+        isAllCaps = false
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(if (primary) Color.WHITE else Color.rgb(35, 49, 70))
+        background = rounded(
+            if (primary) Color.rgb(24, 112, 245) else Color.WHITE, 17
+        )
+        elevation = dp(2).toFloat()
+        minHeight = dp(54)
+        stateListAnimator = null
     }
 
     private fun setProbeEnabled(enabled: Boolean) {
-        val root = (status.parent as? LinearLayout) ?: return
-        for (i in 0 until root.childCount) {
-            val child = root.getChildAt(i)
-            if (child is Button && child.tag == "probe") child.isEnabled = enabled
+        if (::probeButton.isInitialized) {
+            probeButton.isEnabled = enabled
+            probeButton.alpha = if (enabled) 1f else 0.55f
         }
     }
 
@@ -340,7 +442,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.9 · Root USB sysfs diagnostics.")
+        append("\n\nDroidTools 0.4.1 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
