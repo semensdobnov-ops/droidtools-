@@ -169,7 +169,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t peer_ack = get_be32(response + 24);
     uint8_t tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
     uint8_t flags = response[29];
-    if (protocol != 6 || magic != 0xfeedface ||
+    if (protocol != 6 || magic != 0xfaceface ||
         packet_length < 36 || packet_length > (uint32_t)transferred ||
         tcp_header_length < 20 || peer_source != lockdown_port ||
         peer_destination != source_port) {
