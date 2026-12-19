@@ -267,7 +267,7 @@ class MainActivity : Activity() {
         page.addView(probeButton, spacedButtonParams())
         page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nВстроенный USBMux discovery и проверка Lockdown. Pairing/TLS и чтение сведений — следующий этап."
+            text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nПроверка usbmux VERSION. TCP-over-USB и Lockdown — следующие этапы."
             textSize = 10f
             letterSpacing = 0.025f
             setTextColor(muted)
