@@ -307,7 +307,130 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     stream[4 + expected_length] = 0;
     fprintf(stdout, "LOCKDOWN_QUERYTYPE_REPLY bytes=%u\n", expected_length);
     fprintf(stdout, "LOCKDOWN_PLIST=%s\n", (char *)(stream + 4));
-    send_mux_tcp(handle, endpoint_out, 6, peer_mux_tx,
+
+    /* Fetch the device public key. Pairing certificates must be bound to this key. */
+    const char *get_key_plist =
+        "<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>"
+        "<plist version=\\"1.0\\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>GetValue</string>"
+        "<key>Key</key><string>DevicePublicKey</string>"
+        "</dict></plist>";
+    const uint32_t get_key_length = (uint32_t)strlen(get_key_plist);
+    unsigned char key_request[1024];
+    if (get_key_length + 4 > sizeof(key_request)) return -18;
+    put_be32(key_request, get_key_length);
+    memcpy(key_request + 4, get_key_plist, get_key_length);
+    const uint32_t key_payload_length = get_key_length + 4;
+    const uint32_t key_mux_length = 36 + key_payload_length;
+    unsigned char key_packet[1200];
+    memset(key_packet, 0, key_mux_length);
+    put_be32(key_packet, 6);
+    put_be32(key_packet + 4, key_mux_length);
+    put_be32(key_packet + 8, 0xfeedface);
+    put_be16(key_packet + 12, 7);
+    put_be16(key_packet + 14, peer_mux_tx);
+    put_be16(key_packet + 16, source_port);
+    put_be16(key_packet + 18, lockdown_port);
+    put_be32(key_packet + 20, send_seq);
+    put_be32(key_packet + 24, recv_next);
+    key_packet[28] = 0x50;
+    key_packet[29] = 0x10;
+    put_be16(key_packet + 30, 0x0200);
+    memcpy(key_packet + 36, key_request, key_payload_length);
+    rc = send_packet(handle, endpoint_out, key_packet, (int)key_mux_length);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown GetValue DevicePublicKey", rc);
+        return -19;
+    }
+    send_seq += key_payload_length;
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_REQUEST_SENT bytes=%u\\n", get_key_length);
+
+    unsigned char key_stream[8192];
+    size_t key_stream_length = 0;
+    uint32_t key_expected_length = 0;
+    int key_reply_complete = 0;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        transferred = 0;
+        rc = libusb_bulk_transfer(handle, endpoint_in, response,
+                                  (int)sizeof(response), &transferred, 5000);
+        if (rc != 0) {
+            print_libusb_error("read Lockdown DevicePublicKey response", rc);
+            return -20;
+        }
+        if (transferred < 36 || get_be32(response) != 6 ||
+            get_be32(response + 8) != 0xfaceface) {
+            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_FRAME bytes=%d\\n", transferred);
+            return -21;
+        }
+        packet_length = get_be32(response + 4);
+        tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+        if (packet_length < (uint32_t)(16 + tcp_header_length) ||
+            packet_length > (uint32_t)transferred || tcp_header_length < 20) {
+            fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_LENGTH packet=%u received=%d\\n",
+                    packet_length, transferred);
+            return -22;
+        }
+        peer_mux_tx = get_be16(response + 12);
+        peer_seq = get_be32(response + 20);
+        flags = response[29];
+        payload_offset = 16 + tcp_header_length;
+        payload_length = packet_length - payload_offset;
+        if (flags & 0x04) {
+            fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_RESET_BY_DEVICE\\n");
+            return -23;
+        }
+        if (payload_length > 0) {
+            if (peer_seq != recv_next) {
+                fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_OUT_OF_ORDER expected=%u received=%u\\n",
+                        recv_next, peer_seq);
+                return -24;
+            }
+            if (key_stream_length + payload_length > sizeof(key_stream)) return -25;
+            memcpy(key_stream + key_stream_length, response + payload_offset, payload_length);
+            key_stream_length += payload_length;
+            recv_next += (uint32_t)payload_length;
+            rc = send_mux_tcp(handle, endpoint_out, 8, peer_mux_tx,
+                              source_port, lockdown_port, send_seq, recv_next, 0x10);
+            if (rc != 0) {
+                print_libusb_error("ACK Lockdown DevicePublicKey response", rc);
+                return -26;
+            }
+            if (key_stream_length >= 4 && key_expected_length == 0) {
+                key_expected_length = get_be32(key_stream);
+                if (key_expected_length == 0 || key_expected_length > sizeof(key_stream) - 5) {
+                    fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_PLIST_LENGTH=%u\\n", key_expected_length);
+                    return -27;
+                }
+            }
+            if (key_expected_length > 0 &&
+                key_stream_length >= (size_t)key_expected_length + 4) {
+                key_reply_complete = 1;
+                break;
+            }
+        }
+    }
+    if (!key_reply_complete) {
+        fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_NO_COMPLETE_PLIST received=%zu expected=%u\\n",
+                key_stream_length, key_expected_length);
+        return -28;
+    }
+    key_stream[4 + key_expected_length] = 0;
+    const char *key_xml = (const char *)(key_stream + 4);
+    const char *key_tag = strstr(key_xml, "<key>Value</key>");
+    const char *data_start = key_tag ? strstr(key_tag, "<data>") : NULL;
+    const char *data_end = data_start ? strstr(data_start + 6, "</data>") : NULL;
+    if (!data_start || !data_end || data_end <= data_start + 6) {
+        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_MISSING_OR_NOT_DATA\\n");
+        fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST=%s\\n", key_xml);
+        return -29;
+    }
+    size_t public_key_base64_length = (size_t)(data_end - (data_start + 6));
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_FOUND base64_chars=%zu\\n",
+            public_key_base64_length);
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\\n");
+
+    send_mux_tcp(handle, endpoint_out, 9, peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
