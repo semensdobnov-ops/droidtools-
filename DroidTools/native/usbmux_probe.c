@@ -152,15 +152,22 @@ static int run_probe(uint8_t bus, uint8_t address) {
     fflush(stdout);
 
     if (current_config != config_value) {
-        struct libusb_config_descriptor *config = NULL;
-        rc = libusb_get_config_descriptor_by_value(target, (uint8_t)config_value, &config);
-        if (rc == 0 && config) {
+        // Release kernel drivers on both sides of the configuration switch.
+        // USBFS may reject SETCONFIGURATION while any old interface is bound.
+        int values_to_detach[2] = { current_config, config_value };
+        for (int v = 0; v < 2; ++v) {
+            if (values_to_detach[v] <= 0 || (v == 1 && values_to_detach[1] == values_to_detach[0])) continue;
+            struct libusb_config_descriptor *config = NULL;
+            int cfg_rc = libusb_get_config_descriptor_by_value(target, (uint8_t)values_to_detach[v], &config);
+            if (cfg_rc != 0 || !config) continue;
             for (int i = 0; i < config->bNumInterfaces; ++i) {
                 int number = config->interface[i].altsetting[0].bInterfaceNumber;
                 int active = libusb_kernel_driver_active(handle, number);
                 if (active == 1) {
                     int detach_rc = libusb_detach_kernel_driver(handle, number);
                     if (detach_rc != 0) print_libusb_error("libusb_detach_kernel_driver", detach_rc);
+                } else if (active < 0 && active != LIBUSB_ERROR_NOT_SUPPORTED) {
+                    print_libusb_error("libusb_kernel_driver_active", active);
                 }
             }
             libusb_free_config_descriptor(config);
