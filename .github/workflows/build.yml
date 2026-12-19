@@ -46,16 +46,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.4.9-Signed-APK
+          name: DroidTools-0.5.0-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.9
-          name: DroidTools 0.4.9
-          body: "DroidTools 0.4.9. Add Termux usbmuxd and libimobiledevice integration to pair with iPhone and retrieve Lockdown device information. Signed with the persistent DroidTools signing key."
+          tag_name: v0.5.0
+          name: DroidTools 0.5.0
+          body: "DroidTools 0.5.0. Add Termux usbmuxd and libimobiledevice integration to pair with iPhone and retrieve Lockdown device information. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
