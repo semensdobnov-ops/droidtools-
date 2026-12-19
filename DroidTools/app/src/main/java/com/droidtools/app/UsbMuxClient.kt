@@ -7,43 +7,52 @@ import android.hardware.usb.UsbManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Direct Lockdown framing over the iPhone's active Apple USB interface. */
+/** First-stage usbmux wire-protocol handshake; this is not Lockdown/TCP yet. */
 internal object UsbMuxClient {
-    data class LockdownProbe(val serviceType: String)
+    data class MuxHandshake(val protocolMajor: Int, val protocolMinor: Int, val interfaceId: Int)
 
-    fun probeLockdown(manager: UsbManager, device: UsbDevice, activeConfigurationId: Int?): LockdownProbe {
+    fun probeMux(manager: UsbManager, device: UsbDevice, activeConfigurationId: Int?): MuxHandshake {
         if (!manager.hasPermission(device)) throw IllegalStateException("Нет разрешения Android USB")
         val candidates = activeMuxInterfaces(device, activeConfigurationId)
-        if (candidates.isEmpty()) throw IllegalStateException("В активной USB-конфигурации нет Apple USB-интерфейса (FF/FE/02)")
+        if (candidates.isEmpty()) throw IllegalStateException("В активной USB-конфигурации нет Apple usbmux-интерфейса (FF/FE/02)")
         var lastError: Exception? = null
         for (intf in candidates) {
-            val connection = manager.openDevice(device)
-                ?: throw IllegalStateException("Android не смог открыть USB-устройство")
+            val connection = manager.openDevice(device) ?: throw IllegalStateException("Android не смог открыть USB-устройство")
             var claimed = false
             try {
                 claimed = connection.claimInterface(intf, true)
                 if (!claimed) {
-                    lastError = IllegalStateException("Не удалось захватить Apple USB-интерфейс ${intf.id}")
+                    lastError = IllegalStateException("Не удалось захватить usbmux-интерфейс ${intf.id}")
                     continue
                 }
                 val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
                 val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
                 val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
-                val query = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>Label</key><string>DroidTools</string>
-<key>Request</key><string>QueryType</string>
-</dict></plist>""".toByteArray(Charsets.UTF_8)
-                val frame = ByteBuffer.allocate(4 + query.size).order(ByteOrder.BIG_ENDIAN).putInt(query.size).put(query).array()
-                writeBulk(connection, output, frame)
-                val reply = readLengthPrefixed(connection, input, 1024 * 1024)
-                val serviceType = Regex("<key>Type</key>\\s*<string>([^<]+)</string>")
-                    .find(reply)?.groupValues?.get(1)
-                    ?: throw IllegalStateException("Lockdown ответил, но поле Type отсутствует: ${reply.take(300)}")
-                val result = Regex("<key>Result</key>\\s*<string>([^<]+)</string>").find(reply)?.groupValues?.get(1)
-                if (result != null && result != "Success") throw IllegalStateException("Lockdown QueryType: $result")
-                return LockdownProbe(serviceType)
+
+                // Initial MUX_PROTO_VERSION request: legacy 8-byte header + version structure.
+                val request = ByteBuffer.allocate(20).order(ByteOrder.BIG_ENDIAN)
+                    .putInt(0).putInt(20).putInt(2).putInt(0).putInt(0).array()
+                writeExact(connection, output, request)
+
+                val header = ByteBuffer.wrap(readExact(connection, input, 8)).order(ByteOrder.BIG_ENDIAN)
+                val protocol = header.int
+                val packetLength = header.int
+                if (protocol != 0) throw IllegalStateException("Ожидался usbmux VERSION (0), получен protocol=$protocol")
+                if (packetLength != 20) throw IllegalStateException("Некорректная длина usbmux VERSION: $packetLength")
+                val version = ByteBuffer.wrap(readExact(connection, input, 12)).order(ByteOrder.BIG_ENDIAN)
+                val major = version.int
+                val minor = version.int
+                version.int
+                if (major !in 1..2) throw IllegalStateException("iPhone сообщил неподдерживаемую версию usbmux $major.$minor")
+
+                if (major >= 2) {
+                    // Version 2 setup packet: 16-byte mux header + setup byte 0x07.
+                    val setup = ByteBuffer.allocate(17).order(ByteOrder.BIG_ENDIAN)
+                        .putInt(2).putInt(17).putInt(0xfeedface.toInt())
+                        .putShort(0).putShort(0xffff.toShort()).put(0x07).array()
+                    writeExact(connection, output, setup)
+                }
+                return MuxHandshake(major, minor, intf.id)
             } catch (e: Exception) {
                 lastError = e
             } finally {
@@ -51,7 +60,7 @@ internal object UsbMuxClient {
                 connection.close()
             }
         }
-        throw lastError ?: IllegalStateException("Не удалось открыть Lockdown через активный USB-интерфейс")
+        throw lastError ?: IllegalStateException("Не удалось выполнить usbmux handshake")
     }
 
     private fun activeMuxInterfaces(device: UsbDevice, activeConfigurationId: Int?): List<UsbInterface> {
@@ -60,36 +69,30 @@ internal object UsbMuxClient {
         }
         val interfaces = if (active != null) (0 until active.interfaceCount).map { active.getInterface(it) }
             else (0 until device.interfaceCount).map { device.getInterface(it) }
-        return interfaces.filter { isAppleUsbInterface(it) }
-    }
-
-    private fun readLengthPrefixed(connection: android.hardware.usb.UsbDeviceConnection, input: android.hardware.usb.UsbEndpoint, maxLength: Int): String {
-        val length = ByteBuffer.wrap(readExact(connection, input, 4)).order(ByteOrder.BIG_ENDIAN).int
-        if (length <= 0 || length > maxLength) throw IllegalStateException("Некорректная длина Lockdown-ответа: $length")
-        return readExact(connection, input, length).toString(Charsets.UTF_8)
+        return interfaces.filter { isAppleMuxInterface(it) }
     }
 
     private fun readExact(connection: android.hardware.usb.UsbDeviceConnection, input: android.hardware.usb.UsbEndpoint, length: Int): ByteArray {
         val result = ByteArray(length)
         var offset = 0
         while (offset < length) {
-            val count = connection.bulkTransfer(input, result, offset, length - offset, 8000)
-            if (count <= 0) throw IllegalStateException("Lockdown USB-ответ не получен: прочитано $offset/$length байт (код $count)")
+            val count = connection.bulkTransfer(input, result, offset, length - offset, 7000)
+            if (count <= 0) throw IllegalStateException("Ответ usbmux не получен: прочитано $offset/$length байт (код $count)")
             offset += count
         }
         return result
     }
 
-    private fun writeBulk(connection: android.hardware.usb.UsbDeviceConnection, output: android.hardware.usb.UsbEndpoint, bytes: ByteArray) {
+    private fun writeExact(connection: android.hardware.usb.UsbDeviceConnection, output: android.hardware.usb.UsbEndpoint, bytes: ByteArray) {
         var offset = 0
         while (offset < bytes.size) {
-            val count = connection.bulkTransfer(output, bytes, offset, bytes.size - offset, 8000)
-            if (count <= 0) throw IllegalStateException("Lockdown USB-отправка остановилась на $offset/${bytes.size} байт (код $count)")
+            val count = connection.bulkTransfer(output, bytes, offset, bytes.size - offset, 7000)
+            if (count <= 0) throw IllegalStateException("Отправка usbmux остановилась на $offset/${bytes.size} байт (код $count)")
             offset += count
         }
     }
 
-    private fun isAppleUsbInterface(intf: UsbInterface): Boolean {
+    private fun isAppleMuxInterface(intf: UsbInterface): Boolean {
         if (intf.interfaceClass != 0xFF || intf.interfaceSubclass != 0xFE || intf.interfaceProtocol != 0x02 || intf.endpointCount != 2) return false
         var hasIn = false
         var hasOut = false
