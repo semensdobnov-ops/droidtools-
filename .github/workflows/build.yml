@@ -1,4 +1,4 @@
-name: Build DroidTools APK
+name: Build DroidTools APK (USB diagnostics)
 
 on:
   workflow_dispatch:
