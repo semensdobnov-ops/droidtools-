@@ -263,14 +263,14 @@ class MainActivity : Activity() {
         infoCard.addView(logToggle, matchWrap())
         page.addView(infoCard, matchWrap())
         page.addView(sectionTitle("Инструменты", "TOOLS"))
-        page.addView(actionButton("⌕    Найти iPhone через USB", true).apply { setOnClickListener { readIphoneInfo() } }, matchWrap())
-        probeButton = actionButton("⌁    Проверить USB-интерфейс", false).apply {
+        page.addView(actionButton("Найти iPhone через USB", true).apply { setOnClickListener { readIphoneInfo() } }, matchWrap())
+        probeButton = actionButton("Проверить USB-интерфейс", false).apply {
             isEnabled = false
             alpha = 0.55f
             setOnClickListener { checkAppleMuxInterface() }
         }
         page.addView(probeButton, spacedButtonParams())
-        page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
+        page.addView(actionButton("Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
             text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nПроверка usbmux VERSION. TCP-over-USB и Lockdown — следующие этапы."
             textSize = 10f
@@ -343,6 +343,15 @@ class MainActivity : Activity() {
 
     private fun actionButton(label: String, primary: Boolean): Button = Button(this).apply {
         text = label
+        val iconRes = when {
+            label.contains("Найти") -> R.drawable.ic_tool_search
+            label.contains("USB") -> R.drawable.ic_tool_usb
+            else -> R.drawable.ic_tool_shield
+        }
+        setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
+        compoundDrawablePadding = dp(12)
+        compoundDrawableTintList = ColorStateList.valueOf(if (primary) Color.WHITE else if (darkTheme) Color.rgb(205, 214, 255) else Color.rgb(73, 91, 157))
+        contentDescription = label
         textSize = 14f
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
