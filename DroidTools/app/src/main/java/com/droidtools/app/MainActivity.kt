@@ -194,37 +194,45 @@ class MainActivity : Activity() {
             return
         }
 
-        var claimedIndex: Int? = null
+        val attempts = mutableListOf<String>()
+        var claimed: UsbInterface? = null
         try {
             for (intf in candidates) {
-                if (connection.claimInterface(intf, true)) {
-                    claimedIndex = intf.id
+                val label = "interface ${intf.id}, alternate ${intf.alternateSetting}"
+                val ok = try {
+                    connection.claimInterface(intf, true)
+                } catch (e: Exception) {
+                    attempts += "$label: exception ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    false
+                }
+                attempts += "$label: claimInterface=$ok"
+                if (ok) {
+                    claimed = intf
                     break
                 }
             }
-        } catch (e: Exception) {
-            status.text = "Ошибка доступа к USB-интерфейсу"
-            deviceInfo.text = e.message ?: e.javaClass.simpleName
         } finally {
-            claimedIndex?.let { id ->
-                val intf = candidates.firstOrNull { it.id == id }
-                if (intf != null) {
-                    try { connection.releaseInterface(intf) } catch (_: Exception) { }
-                }
+            claimed?.let {
+                try { connection.releaseInterface(it) } catch (_: Exception) { }
             }
             connection.close()
         }
 
-        if (claimedIndex != null) {
-            status.text = "Apple USB-интерфейс доступен"
+        val candidateText = candidates.joinToString("\n") {
+            "ID ${it.id}, alternate ${it.alternateSetting}, endpoints ${it.endpointCount}"
+        }
+        if (claimed != null) {
+            status.text = "Apple USB-интерфейс захвачен"
             deviceInfo.text = basicDescription(device) +
-                "\n\nНайден Apple usbmux-кандидат: interface ID $claimedIndex." +
-                "\nAndroid успешно открыл устройство и захватил интерфейс, затем корректно освободил его." +
-                "\n\nРезультат: транспортный интерфейс доступен. Передача usbmuxd-пакетов, Lockdown pairing и чтение iOS ещё не реализованы."
+                "\n\nУспешно: interface ID ${claimed.id}, alternate ${claimed.alternateSetting}." +
+                "\n\nКандидаты:\n$candidateText" +
+                "\n\nAndroid открыл устройство и захватил интерфейс. usbmuxd-пакеты, Lockdown pairing и чтение iOS ещё не реализованы."
         } else {
             status.text = "Не удалось захватить Apple USB-интерфейс"
             deviceInfo.text = basicDescription(device) +
-                "\n\nПодходящий интерфейс найден, но Android не смог его захватить. Это может зависеть от USB-драйвера или состояния подключения."
+                "\n\nКандидаты (включая alternate setting):\n$candidateText" +
+                "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
+                "\n\nЭто диагностический результат Android USB Host API; он не означает, что iPhone не доверяет этому телефону."
         }
     }
 
