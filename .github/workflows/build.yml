@@ -46,16 +46,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.4.7-Signed-APK
+          name: DroidTools-0.4.8-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.7
-          name: DroidTools 0.4.7
-          body: "DroidTools 0.4.7. Add read-only KernelSU sysfs inspection of Apple USB device, interface drivers, configuration values and usbfs node permissions. Signed with the persistent DroidTools signing key."
+          tag_name: v0.4.8
+          name: DroidTools 0.4.8
+          body: "DroidTools 0.4.8. Add read-only KernelSU sysfs inspection of Apple USB device, interface drivers, configuration values and usbfs node permissions. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
