@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
     private lateinit var probeButton: Button
+    private lateinit var logToggle: Button
+    private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var darkTheme = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -234,7 +236,24 @@ class MainActivity : Activity() {
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
+        deviceInfo.maxLines = 8
         infoCard.addView(deviceInfo, matchWrap())
+        logToggle = Button(this).apply {
+            text = "Показать полный журнал  ↓"
+            textSize = 12f
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            setTextColor(if (darkTheme) Color.rgb(190, 200, 255) else Color.rgb(67, 91, 190))
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            stateListAnimator = null
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener {
+                logExpanded = !logExpanded
+                deviceInfo.maxLines = if (logExpanded) 2000 else 8
+                text = if (logExpanded) "Свернуть журнал  ↑" else "Показать полный журнал  ↓"
+            }
+        }
+        infoCard.addView(logToggle, matchWrap())
         page.addView(infoCard, matchWrap())
         page.addView(sectionTitle("Инструменты", "TOOLS"))
         page.addView(actionButton("⌕    Найти iPhone", true).apply { setOnClickListener { scanUsb() } }, matchWrap())
@@ -246,7 +265,7 @@ class MainActivity : Activity() {
         page.addView(probeButton, spacedButtonParams())
         page.addView(actionButton("◈    Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS 0.4.6  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
+            text = "DROIDTOOLS 0.4.7  ·  DEVICE TOOLS\nUSB-диагностика не читает содержимое iPhone. Поддержка usbmuxd и Lockdown pairing ещё разрабатывается."
             textSize = 10f
             letterSpacing = 0.025f
             setTextColor(muted)
