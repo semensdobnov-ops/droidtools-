@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             tag = "probe"
         }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.4 · Apple USB interface diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
+            text = "\nDroidTools 0.3.5 · USB configuration diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
             setPadding(0, 16, 0, 0)
@@ -171,19 +171,39 @@ class MainActivity : Activity() {
             return
         }
 
-        val candidates = (0 until device.interfaceCount)
-            .map { index -> index to device.getInterface(index) }
-            .filter { (_, intf) ->
+        val configurations = (0 until device.configurationCount).map { device.getConfiguration(it) }
+        val candidates = configurations.flatMapIndexed { configIndex, config ->
+            (0 until config.interfaceCount).map { interfaceIndex ->
+                Triple(configIndex, interfaceIndex, config.getInterface(interfaceIndex))
+            }.filter { (_, _, intf) ->
                 intf.interfaceClass == 0xFF &&
                     intf.interfaceSubclass == 0xFE &&
                     intf.interfaceProtocol == 0x02 &&
                     hasBulkInAndOut(intf)
             }
+        }
+
+        val configurationText = configurations.mapIndexed { index, config ->
+            buildString {
+                append("Configuration ${index + 1}: ID ${config.id}, interfaces ${config.interfaceCount}, max power ${config.maxPower} mA")
+                append(", self-powered=${config.isSelfPowered}, remote-wakeup=${config.isRemoteWakeup}")
+                for (i in 0 until config.interfaceCount) {
+                    val intf = config.getInterface(i)
+                    append("\\n  Interface ${i + 1}: ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints ${intf.endpointCount}")
+                    for (e in 0 until intf.endpointCount) {
+                        val ep = intf.getEndpoint(e)
+                        val direction = if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
+                        val type = if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) "BULK" else "type ${ep.type}"
+                        append("\\n    ${direction} ${type}, address 0x${ep.address.toString(16).uppercase()}, packet ${ep.maxPacketSize}")
+                    }
+                }
+            }
+        }.joinToString("\\n\\n")
 
         if (candidates.isEmpty()) {
-            status.text = "Apple usbmux-интерфейс не найден"
+            status.text = "Apple usbmux-интерфейс не найден в конфигурациях"
             deviceInfo.text = basicDescription(device) +
-                "\n\nНе найден интерфейс с ожидаемыми Apple usbmux-дескрипторами (FF/FE/02, BULK IN + OUT)."
+                "\\nUSB configurations: ${device.configurationCount}\\n\\n$configurationText"
             return
         }
 
@@ -195,6 +215,9 @@ class MainActivity : Activity() {
         }
 
         val attempts = mutableListOf<String>()
+        val candidateText = candidates.joinToString("\\n") { (configIndex, interfaceIndex, intf) ->
+            "Configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
+        }
         val rawDescriptorDump = try {
             connection.getRawDescriptors().take(256).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
         } catch (e: Exception) {
@@ -202,8 +225,8 @@ class MainActivity : Activity() {
         }
         var claimed: UsbInterface? = null
         try {
-            for ((descriptorIndex, intf) in candidates) {
-                val label = "descriptor index ${descriptorIndex + 1}, Android ID ${intf.id}, alternate ${intf.alternateSetting}"
+            for ((configIndex, interfaceIndex, intf) in candidates) {
+                val label = "configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
                 val ok = try {
                     connection.claimInterface(intf, true)
                 } catch (e: Exception) {
@@ -223,9 +246,6 @@ class MainActivity : Activity() {
             connection.close()
         }
 
-        val candidateText = candidates.joinToString("\n") { (index, intf) ->
-            "Descriptor index ${index + 1}, Android ID ${intf.id}, alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
-        }
         val descriptorText = "Raw USB descriptors (first 256 bytes):\n" +
             if (rawDescriptorDump.isBlank()) "(empty)" else rawDescriptorDump
         if (claimed != null) {
@@ -265,7 +285,7 @@ class MainActivity : Activity() {
 
     private fun describe(d: UsbDevice): String = buildString {
         append(basicDescription(d))
-        append("\n\nUSB interfaces and endpoints:")
+        append("\n\nUSB interfaces and endpoints (Android active view):")
         for (i in 0 until d.interfaceCount) {
             val intf = d.getInterface(i)
             append("\n\nInterface ${i + 1} (ID ${intf.id})")
@@ -286,7 +306,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.4 показывает USB-дескрипторы и расширенную диагностику доступа. Сопряжение и данные iOS ещё не получены.")
+        append("\n\nDroidTools 0.3.5 показывает все USB-конфигурации и интерфейсы. Сопряжение и данные iOS ещё не получены.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
