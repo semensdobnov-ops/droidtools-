@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             tag = "probe"
         }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.2 · Apple USB interface check\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
+            text = "\nDroidTools 0.3.3 · Apple USB interface check\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
             setPadding(0, 16, 0, 0)
@@ -195,6 +195,11 @@ class MainActivity : Activity() {
         }
 
         val attempts = mutableListOf<String>()
+        val rawDescriptorDump = try {
+            connection.getRawDescriptors().take(256).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
+        } catch (e: Exception) {
+            "Не удалось прочитать raw descriptors: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+        }
         var claimed: UsbInterface? = null
         try {
             for (intf in candidates) {
@@ -277,7 +282,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.2 пока проверяет USB-дескрипторы и доступность интерфейса. Сопряжение и данные iOS не получены.")
+        append("\n\nDroidTools 0.3.3 показывает USB-дескрипторы и расширенную диагностику доступа. Сопряжение и данные iOS ещё не получены.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
