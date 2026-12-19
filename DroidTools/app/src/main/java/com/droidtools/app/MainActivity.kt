@@ -19,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
