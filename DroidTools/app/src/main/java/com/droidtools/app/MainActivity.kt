@@ -111,7 +111,7 @@ class MainActivity : Activity() {
             tag = "probe"
         }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.5 · USB configuration diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
+            text = "\nDroidTools 0.3.6 · active USB diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
             setPadding(0, 16, 0, 0)
@@ -214,8 +214,8 @@ class MainActivity : Activity() {
         }
 
         val attempts = mutableListOf<String>()
-        val candidateText = candidates.joinToString("\n") { (configIndex, interfaceIndex, intf) ->
-            "Configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
+        val candidateText = candidates.joinToString("\n") { (interfaceIndex, intf) ->
+            "Active interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
         }
         val rawDescriptorDump = try {
             connection.getRawDescriptors().take(256).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
@@ -305,7 +305,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.5 показывает все USB-конфигурации и интерфейсы. Сопряжение и данные iOS ещё не получены.")
+        append("\n\nDroidTools 0.3.6 · активная USB-конфигурация. Сопряжение и данные iOS ещё не получены.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
