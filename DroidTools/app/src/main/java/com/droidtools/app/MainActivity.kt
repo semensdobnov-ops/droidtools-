@@ -517,11 +517,10 @@ class MainActivity : Activity() {
     private fun checkRootDiagnostics() {
         status.text = "Проверка Root / KernelSU и USB sysfs…"
         ioExecutor.execute {
-            val command = "id; echo '--- USB device identifiers ---'; grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1; echo '--- interface driver links ---'; ls -l /sys/bus/usb/devices/*:*/driver 2>&1; echo '--- usbfs permissions ---'; ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30"
+            val command = "id; echo USB_DEVICE_IDENTIFIERS; grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1; echo INTERFACE_DRIVER_LINKS; ls -l /sys/bus/usb/devices/*:*/driver 2>&1; echo USBFS_PERMISSIONS; ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30"
             val output = try {
-                val process = ProcessBuilder("su", "-c", "timeout 8s sh -c \"" + command.replace("\\\"", "\\\\\\\"") + "\"")
+                val process = ProcessBuilder("su", "-c", command)
                     .redirectErrorStream(true).start()
-                val reader = Thread { }
                 val outputFuture = java.util.concurrent.FutureTask<String> { process.inputStream.bufferedReader().use { it.readText() } }
                 Thread(outputFuture).apply { isDaemon = true; start() }
                 if (!process.waitFor(10, TimeUnit.SECONDS)) {
@@ -529,7 +528,7 @@ class MainActivity : Activity() {
                     "Root-команда превысила лимит 10 секунд."
                 } else {
                     val result = try { outputFuture.get(2, TimeUnit.SECONDS).trim() } catch (_: Exception) { "Не удалось прочитать вывод команды." }
-                    "Exit code: ${'$'}{process.exitValue()}\\n" + result
+                    "Exit code: " + process.exitValue() + "\\n" + result
                 }
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
