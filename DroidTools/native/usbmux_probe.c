@@ -224,8 +224,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(packet + 20, send_seq);
     put_be32(packet + 24, recv_next);
     packet[28] = 0x50;
-    packet[29] = 0x18; /* PSH | ACK */
-    put_be16(packet + 30, 0x4000);
+    packet[29] = 0x10; /* usbmux data frames use ACK only; PSH is not part of the usbmux TCP dialect */
+    put_be16(packet + 30, 0x0200);
     memcpy(packet + 36, request, tcp_payload_length);
     rc = send_packet(handle, endpoint_out, packet, (int)mux_packet_length);
     if (rc != 0) {
