@@ -625,7 +625,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             "Не удалось прочитать вывод нативного транспорта"
         }
-        return "Exit code: ${process.exitValue()}\\n$output"
+        return "Exit code: ${process.exitValue()}\n$output"
     }
 
     private fun readIphoneInfo() {
@@ -650,10 +650,10 @@ class MainActivity : Activity() {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         status.text = "Протокол usbmux отвечает"
-                        deviceInfo.text = "Нативный USB-транспорт: успешно\\n$result\\n\\nКонфигурация и интерфейс выбраны через libusb/KernelSU. Следующий этап — встроенный TCP-over-USB transport, затем Lockdown pairing/TLS и чтение разрешённых сведений iPhone."
+                        deviceInfo.text = "Нативный USB-транспорт: успешно\n$result\n\nКонфигурация и интерфейс выбраны через libusb/KernelSU. Следующий этап — встроенный TCP-over-USB transport, затем Lockdown pairing/TLS и чтение разрешённых сведений iPhone."
                     } else {
                         status.text = "Не удалось согласовать usbmux"
-                        deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\\n\\n$result\\n\\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
+                        deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\n\n$result\n\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
                     }
                     setProbeEnabled(true)
                 }
