@@ -634,16 +634,27 @@ class MainActivity : Activity() {
                         @Suppress("UNCHECKED_CAST")
                         val found = result as List<UsbMuxClient.Device>
                         if (found.isNotEmpty()) {
-                            status.text = "iPhone найден через встроенный usbmux"
-                            deviceInfo.text = buildString {
-                                append("Прямой USB-обмен DroidTools работает.\n\n")
-                                found.forEachIndexed { index, item ->
-                                    append("Устройство ${index + 1}\n")
-                                    append("UDID: ${item.udid}\n")
-                                    append("usbmux DeviceID: ${item.deviceId}\n\n")
+                            val report = StringBuilder()
+                            var lockdownReady = false
+                            found.forEachIndexed { index, item ->
+                                report.append("Устройство ${index + 1}\\n")
+                                report.append("UDID: ${item.udid}\\n")
+                                report.append("usbmux DeviceID: ${item.deviceId}\\n")
+                                try {
+                                    val probe = UsbMuxClient.probeLockdown(usbManager, device, activeConfig, item.deviceId)
+                                    lockdownReady = true
+                                    report.append("Lockdown: отвечает\\n")
+                                    report.append("Служба: ${probe.serviceType}\\n")
+                                    report.append("USB-туннель к iOS работает.\\n")
+                                } catch (e: Exception) {
+                                    report.append("Lockdown: пока недоступен\\n")
+                                    report.append("Причина: ${e.javaClass.simpleName}: ${e.message ?: "нет подробностей"}\\n")
                                 }
-                                append("Termux не требуется. Следующий этап — Lockdown pairing и защищённое соединение для чтения модели, iOS и батареи.")
+                                report.append("\\n")
                             }
+                            status.text = if (lockdownReady) "iPhone отвечает на Lockdown" else "iPhone найден · Lockdown не ответил"
+                            deviceInfo.text = report.toString() +
+                                "Pairing/TLS ещё не выполнен. После успешного pairing DroidTools сможет запрашивать разрешённые сведения устройства."
                         } else {
                             status.text = "usbmux не обнаружил iPhone"
                             deviceInfo.text = "USB-интерфейс доступен, но список устройств пуст."
