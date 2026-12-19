@@ -97,6 +97,110 @@ static int send_packet(libusb_device_handle *handle, uint8_t endpoint,
     return 0;
 }
 
+
+static void put_be16(unsigned char *p, uint16_t v) {
+    p[0] = (unsigned char)(v >> 8);
+    p[1] = (unsigned char)v;
+}
+static void put_be32(unsigned char *p, uint32_t v) {
+    p[0] = (unsigned char)(v >> 24);
+    p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);
+    p[3] = (unsigned char)v;
+}
+static uint16_t get_be16(const unsigned char *p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+static uint32_t get_be32(const unsigned char *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
+                        uint16_t mux_tx, uint16_t mux_rx,
+                        uint16_t source_port, uint16_t destination_port,
+                        uint32_t tcp_seq, uint32_t tcp_ack, uint8_t flags) {
+    unsigned char packet[36];
+    memset(packet, 0, sizeof(packet));
+    put_be32(packet, 6);
+    put_be32(packet + 4, sizeof(packet));
+    put_be32(packet + 8, 0xfeedface);
+    put_be16(packet + 12, mux_tx);
+    put_be16(packet + 14, mux_rx);
+    put_be16(packet + 16, source_port);
+    put_be16(packet + 18, destination_port);
+    put_be32(packet + 20, tcp_seq);
+    put_be32(packet + 24, tcp_ack);
+    packet[28] = 0x50;
+    packet[29] = flags;
+    put_be16(packet + 30, 0x0200);
+    return send_packet(handle, endpoint_out, packet, sizeof(packet));
+}
+/* Test the Lockdown listener with SYN/SYN-ACK/ACK, then close the
+ * short-lived socket. No pairing request or device data is sent here. */
+static int probe_lockdown_tcp(libusb_device_handle *handle,
+                              uint8_t endpoint_in, uint8_t endpoint_out) {
+    const uint16_t source_port = 0xC350;
+    const uint16_t lockdown_port = 62078;
+    unsigned char response[4096];
+    int transferred = 0;
+    int rc = send_mux_tcp(handle, endpoint_out, 1, 0xFFFF,
+                          source_port, lockdown_port, 0, 0, 0x02);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown TCP SYN", rc);
+        return -1;
+    }
+    rc = libusb_bulk_transfer(handle, endpoint_in, response,
+                              (int)sizeof(response), &transferred, 7000);
+    if (rc != 0) {
+        print_libusb_error("read Lockdown TCP SYN-ACK", rc);
+        return -2;
+    }
+    if (transferred < 36) {
+        fprintf(stderr, "LOCKDOWN_TCP_SHORT_PACKET bytes=%d\n", transferred);
+        return -3;
+    }
+    uint32_t protocol = get_be32(response);
+    uint32_t packet_length = get_be32(response + 4);
+    uint32_t magic = get_be32(response + 8);
+    uint16_t peer_mux_ack = get_be16(response + 14);
+    uint16_t peer_source = get_be16(response + 16);
+    uint16_t peer_destination = get_be16(response + 18);
+    uint32_t peer_seq = get_be32(response + 20);
+    uint32_t peer_ack = get_be32(response + 24);
+    uint8_t tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+    uint8_t flags = response[29];
+    if (protocol != 6 || magic != 0xfeedface ||
+        packet_length < 36 || packet_length > (uint32_t)transferred ||
+        tcp_header_length < 20 || peer_source != lockdown_port ||
+        peer_destination != source_port) {
+        fprintf(stderr, "LOCKDOWN_TCP_BAD_PACKET protocol=%u magic=0x%08x length=%u bytes=%d sport=%u dport=%u\n",
+                protocol, magic, packet_length, transferred,
+                peer_source, peer_destination);
+        return -4;
+    }
+    if ((flags & 0x04) != 0) {
+        fprintf(stdout, "LOCKDOWN_TCP_REFUSED port=%u\n", lockdown_port);
+        return 1;
+    }
+    if ((flags & 0x12) != 0x12 || peer_ack != 1) {
+        fprintf(stdout, "LOCKDOWN_TCP_UNEXPECTED flags=0x%02x ack=%u\n", flags, peer_ack);
+        return 2;
+    }
+    uint32_t next_ack = peer_seq + 1;
+    rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_ack,
+                      source_port, lockdown_port, 1, next_ack, 0x10);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown TCP ACK", rc);
+        return -5;
+    }
+    fprintf(stdout, "LOCKDOWN_TCP_CONNECTED port=%u peer_seq=%u\n",
+            lockdown_port, peer_seq);
+    rc = send_mux_tcp(handle, endpoint_out, 3, peer_mux_ack,
+                      source_port, lockdown_port, 1, next_ack, 0x04);
+    if (rc != 0) print_libusb_error("send Lockdown TCP RST", rc);
+    return 0;
+}
+
 static int run_probe(uint8_t bus, uint8_t address) {
     libusb_context *context = NULL;
     libusb_device **devices = NULL;
@@ -278,6 +382,10 @@ static int run_probe(uint8_t bus, uint8_t address) {
         };
         rc = send_packet(handle, ep_out, setup, sizeof(setup));
         if (rc != 0) print_libusb_error("send usbmux SETUP", rc);
+        else {
+            int lockdown_rc = probe_lockdown_tcp(handle, ep_in, ep_out);
+            fprintf(stdout, "LOCKDOWN_TCP_PROBE_RESULT=%d\n", lockdown_rc);
+        }
     }
 
     fprintf(stdout, "USBMUX_HANDSHAKE_OK version=%u.%u configuration=%d interface=%d ep_in=0x%02x ep_out=0x%02x\n",
