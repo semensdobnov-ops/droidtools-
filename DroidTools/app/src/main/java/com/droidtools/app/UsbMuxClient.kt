@@ -4,10 +4,12 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.TimeoutException
 
-/** First-stage usbmux wire-protocol handshake; this is not Lockdown/TCP yet. */
+/** First-stage usbmux device handshake over the Apple bulk endpoints. */
 internal object UsbMuxClient {
     data class MuxHandshake(val protocolMajor: Int, val protocolMinor: Int, val interfaceId: Int)
 
@@ -29,30 +31,51 @@ internal object UsbMuxClient {
                 val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
                 val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
 
-                // Initial MUX_PROTO_VERSION request: legacy 8-byte header + version structure.
+                // usbmuxd keeps an RX transfer queued before transmitting VERSION.
+                // Read the whole USB packet into a roomy buffer: requesting only 8 bytes
+                // can overflow when the iPhone returns the complete 20-byte VERSION packet.
                 val request = ByteBuffer.allocate(20).order(ByteOrder.BIG_ENDIAN)
-                    .putInt(0).putInt(20).putInt(2).putInt(0).putInt(0).array()
-                writeExact(connection, output, request)
+                    .putInt(0).putInt(20).putInt(2).putInt(0).putInt(0)
+                request.flip()
 
-                val header = ByteBuffer.wrap(readExact(connection, input, 8)).order(ByteOrder.BIG_ENDIAN)
-                val protocol = header.int
-                val packetLength = header.int
-                if (protocol != 0) throw IllegalStateException("Ожидался usbmux VERSION (0), получен protocol=$protocol")
-                if (packetLength != 20) throw IllegalStateException("Некорректная длина usbmux VERSION: $packetLength")
-                val version = ByteBuffer.wrap(readExact(connection, input, 12)).order(ByteOrder.BIG_ENDIAN)
-                val major = version.int
-                val minor = version.int
-                version.int
-                if (major !in 1..2) throw IllegalStateException("iPhone сообщил неподдерживаемую версию usbmux $major.$minor")
+                val rxRequest = UsbRequest()
+                if (!rxRequest.initialize(connection, input)) throw IllegalStateException("Не удалось подготовить USB IN-запрос")
+                val rxBuffer = ByteBuffer.allocateDirect(1024)
+                try {
+                    if (!rxRequest.queue(rxBuffer)) throw IllegalStateException("Не удалось поставить USB IN-запрос в очередь")
+                    writeExact(connection, output, request)
+                    val completed = connection.requestWait(7000)
+                        ?: throw IllegalStateException("USB IN-запрос завершился без результата")
+                    if (completed !== rxRequest) throw IllegalStateException("Получен ответ от неожиданного USB-запроса")
+                    rxBuffer.flip()
+                    val received = ByteArray(rxBuffer.remaining())
+                    rxBuffer.get(received)
+                    if (received.size < 20) throw IllegalStateException(
+                        "Короткий usbmux VERSION-ответ: получено ${received.size}/20 байт"
+                    )
+                    val packet = ByteBuffer.wrap(received).order(ByteOrder.BIG_ENDIAN)
+                    val protocol = packet.int
+                    val packetLength = packet.int
+                    if (protocol != 0) throw IllegalStateException("Ожидался usbmux VERSION (0), получен protocol=$protocol")
+                    if (packetLength < 20 || packetLength > received.size) throw IllegalStateException(
+                        "Некорректная длина usbmux VERSION: header=$packetLength, USB-пакет=${received.size}"
+                    )
+                    val major = packet.int
+                    val minor = packet.int
+                    packet.int
+                    if (major !in 1..2) throw IllegalStateException("iPhone сообщил неподдерживаемую версию usbmux $major.$minor")
 
-                if (major >= 2) {
-                    // Version 2 setup packet: 16-byte mux header + setup byte 0x07.
-                    val setup = ByteBuffer.allocate(17).order(ByteOrder.BIG_ENDIAN)
-                        .putInt(2).putInt(17).putInt(0xfeedface.toInt())
-                        .putShort(0).putShort(0xffff.toShort()).put(0x07).array()
-                    writeExact(connection, output, setup)
+                    if (major >= 2) {
+                        val setup = ByteBuffer.allocate(17).order(ByteOrder.BIG_ENDIAN)
+                            .putInt(2).putInt(17).putInt(0xfeedface.toInt())
+                            .putShort(0).putShort(0xffff.toShort()).put(0x07).array()
+                        writeExact(connection, output, setup)
+                    }
+                    return MuxHandshake(major, minor, intf.id)
+                } finally {
+                    try { rxRequest.cancel() } catch (_: Exception) { }
+                    try { rxRequest.close() } catch (_: Exception) { }
                 }
-                return MuxHandshake(major, minor, intf.id)
             } catch (e: Exception) {
                 lastError = e
             } finally {
@@ -72,15 +95,10 @@ internal object UsbMuxClient {
         return interfaces.filter { isAppleMuxInterface(it) }
     }
 
-    private fun readExact(connection: android.hardware.usb.UsbDeviceConnection, input: android.hardware.usb.UsbEndpoint, length: Int): ByteArray {
-        val result = ByteArray(length)
-        var offset = 0
-        while (offset < length) {
-            val count = connection.bulkTransfer(input, result, offset, length - offset, 7000)
-            if (count <= 0) throw IllegalStateException("Ответ usbmux не получен: прочитано $offset/$length байт (код $count)")
-            offset += count
-        }
-        return result
+    private fun writeExact(connection: android.hardware.usb.UsbDeviceConnection, output: android.hardware.usb.UsbEndpoint, bytes: ByteBuffer) {
+        val data = ByteArray(bytes.remaining())
+        bytes.get(data)
+        writeExact(connection, output, data)
     }
 
     private fun writeExact(connection: android.hardware.usb.UsbDeviceConnection, output: android.hardware.usb.UsbEndpoint, bytes: ByteArray) {
