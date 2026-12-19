@@ -12,45 +12,35 @@ import java.nio.ByteOrder
 internal object UsbMuxClient {
     data class Device(val deviceId: Int, val udid: String)
 
+    /** Use only the USB configuration already active on the iPhone. */
     fun listDevices(manager: UsbManager, device: UsbDevice, activeConfigurationId: Int?): List<Device> {
         if (!manager.hasPermission(device)) throw IllegalStateException("Нет разрешения Android USB")
-        val configurations = (0 until device.configurationCount).map { device.getConfiguration(it) }
-        val ordered = configurations.sortedByDescending { it.id == activeConfigurationId }
+        val candidates = activeMuxInterfaces(device, activeConfigurationId)
+        if (candidates.isEmpty()) throw IllegalStateException("В активной USB-конфигурации нет Apple usbmux-интерфейса (FF/FE/02)")
         var lastError: Exception? = null
-        for (configuration in ordered) {
-            val candidates = (0 until configuration.interfaceCount).map { configuration.getInterface(it) }
-                .filter { isMuxInterface(it) }
-            for (intf in candidates) {
-                val connection = manager.openDevice(device)
-                    ?: throw IllegalStateException("Android не смог открыть USB-устройство")
-                try {
-                    if (activeConfigurationId != configuration.id && !connection.setConfiguration(configuration)) {
-                        lastError = IllegalStateException("Не удалось выбрать USB-конфигурацию " + configuration.id)
-                        continue
-                    }
-                    if (!connection.claimInterface(intf, true)) {
-                        lastError = IllegalStateException("Android не смог захватить usbmux-интерфейс")
-                        continue
-                    }
-                    val input = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
-                        .first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
-                    val output = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
-                        .first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
-                    return try {
-                        parseDevices(transact(connection, input, output, listDevicesRequest()))
-                    } finally {
-                        try { connection.releaseInterface(intf) } catch (_: Exception) { }
-                    }
-                } catch (e: Exception) {
-                    lastError = e
-                } finally {
-                    connection.close()
+        for (intf in candidates) {
+            val connection = manager.openDevice(device)
+                ?: throw IllegalStateException("Android не смог открыть USB-устройство")
+            var claimed = false
+            try {
+                claimed = connection.claimInterface(intf, true)
+                if (!claimed) {
+                    lastError = IllegalStateException("Android не смог захватить активный usbmux-интерфейс ${intf.id}")
+                    continue
                 }
+                val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
+                val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
+                val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
+                return parseDevices(transact(connection, input, output, listDevicesRequest()))
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                if (claimed) try { connection.releaseInterface(intf) } catch (_: Exception) { }
+                connection.close()
             }
         }
-        throw lastError ?: IllegalStateException("Apple usbmux-интерфейс не найден")
+        throw lastError ?: IllegalStateException("Не удалось открыть активный usbmux-интерфейс")
     }
-
 
     data class LockdownProbe(val serviceType: String, val deviceId: Int)
 
@@ -59,6 +49,7 @@ internal object UsbMuxClient {
      * QueryType request. This verifies the usbmux Connect tunnel independently
      * from Android's USB interface-claim test. Pairing/TLS is a later protocol stage.
      */
+    /** Lockdown probe over the already-active usbmux interface; never switches configuration. */
     fun probeLockdown(
         manager: UsbManager,
         device: UsbDevice,
@@ -66,73 +57,69 @@ internal object UsbMuxClient {
         deviceId: Int
     ): LockdownProbe {
         if (!manager.hasPermission(device)) throw IllegalStateException("Нет разрешения Android USB")
-        val configurations = (0 until device.configurationCount).map { device.getConfiguration(it) }
-        val ordered = configurations.sortedByDescending { it.id == activeConfigurationId }
+        val candidates = activeMuxInterfaces(device, activeConfigurationId)
+        if (candidates.isEmpty()) throw IllegalStateException("В активной USB-конфигурации нет Apple usbmux-интерфейса (FF/FE/02)")
         var lastError: Exception? = null
-
-        for (configuration in ordered) {
-            val candidates = (0 until configuration.interfaceCount)
-                .map { configuration.getInterface(it) }
-                .filter { isMuxInterface(it) }
-            for (intf in candidates) {
-                val connection = manager.openDevice(device)
-                    ?: throw IllegalStateException("Android не смог открыть USB-устройство")
-                var claimed = false
-                try {
-                    if (activeConfigurationId != configuration.id && !connection.setConfiguration(configuration)) {
-                        lastError = IllegalStateException("Не удалось выбрать USB-конфигурацию ${configuration.id}")
-                        continue
-                    }
-                    claimed = connection.claimInterface(intf, true)
-                    if (!claimed) {
-                        lastError = IllegalStateException("Не удалось захватить usbmux-интерфейс для Lockdown")
-                        continue
-                    }
-                    val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
-                    val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
-                    val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
-
-                    val connectResult = exchangeMuxResult(
-                        connection, input, output,
-                        muxPlistPacket("Connect", 2, """
-                            <key>DeviceID</key><integer>$deviceId</integer>
-                            <key>PortNumber</key><integer>32498</integer>
-                        """.trimIndent())
-                    )
-                    if (connectResult != 0) {
-                        throw IllegalStateException("usbmux Connect отклонён: Result=$connectResult")
-                    }
-
-                    val query = """<?xml version="1.0" encoding="UTF-8"?>
+        for (intf in candidates) {
+            val connection = manager.openDevice(device)
+                ?: throw IllegalStateException("Android не смог открыть USB-устройство")
+            var claimed = false
+            try {
+                claimed = connection.claimInterface(intf, true)
+                if (!claimed) {
+                    lastError = IllegalStateException("Не удалось захватить активный usbmux-интерфейс для Lockdown")
+                    continue
+                }
+                val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
+                val input = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN }
+                val output = endpoints.first { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT }
+                val connectResult = exchangeMuxResult(
+                    connection, input, output,
+                    muxPlistPacket("Connect", 2, """
+                        <key>DeviceID</key><integer>$deviceId</integer>
+                        <key>PortNumber</key><integer>32498</integer>
+                    """.trimIndent())
+                )
+                if (connectResult != 0) throw IllegalStateException("usbmux Connect отклонён: Result=$connectResult")
+                val query = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>DroidTools</string>
 <key>Request</key><string>QueryType</string>
 </dict></plist>""".toByteArray(Charsets.UTF_8)
-                    val frame = ByteBuffer.allocate(4 + query.size).order(ByteOrder.BIG_ENDIAN)
-                        .putInt(query.size).put(query).array()
-                    writeBulk(connection, output, frame)
-                    val lockdownReply = readLengthPrefixed(connection, input, 1024 * 1024)
-                    val serviceType = Regex("<key>Type</key>\\s*<string>([^<]+)</string>")
-                        .find(lockdownReply)?.groupValues?.get(1)
-                        ?: throw IllegalStateException("Lockdown ответил, но поле Type отсутствует: ${lockdownReply.take(300)}")
-                    val result = Regex("<key>Result</key>\\s*<string>([^<]+)</string>")
-                        .find(lockdownReply)?.groupValues?.get(1)
-                    if (result != null && result != "Success") {
-                        throw IllegalStateException("Lockdown QueryType: $result")
-                    }
-                    return LockdownProbe(serviceType, deviceId)
-                } catch (e: Exception) {
-                    lastError = e
-                } finally {
-                    if (claimed) {
-                        try { connection.releaseInterface(intf) } catch (_: Exception) { }
-                    }
-                    connection.close()
-                }
+                val frame = ByteBuffer.allocate(4 + query.size).order(ByteOrder.BIG_ENDIAN)
+                    .putInt(query.size).put(query).array()
+                writeBulk(connection, output, frame)
+                val lockdownReply = readLengthPrefixed(connection, input, 1024 * 1024)
+                val serviceType = Regex("<key>Type</key>\\s*<string>([^<]+)</string>")
+                    .find(lockdownReply)?.groupValues?.get(1)
+                    ?: throw IllegalStateException("Lockdown ответил, но поле Type отсутствует: ${lockdownReply.take(300)}")
+                val result = Regex("<key>Result</key>\\s*<string>([^<]+)</string>")
+                    .find(lockdownReply)?.groupValues?.get(1)
+                if (result != null && result != "Success") throw IllegalStateException("Lockdown QueryType: $result")
+                return LockdownProbe(serviceType, deviceId)
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                if (claimed) try { connection.releaseInterface(intf) } catch (_: Exception) { }
+                connection.close()
             }
         }
-        throw lastError ?: IllegalStateException("Не найден usbmux-интерфейс для Lockdown")
+        throw lastError ?: IllegalStateException("Не найден активный usbmux-интерфейс для Lockdown")
+    }
+
+    private fun activeMuxInterfaces(device: UsbDevice, activeConfigurationId: Int?): List<UsbInterface> {
+        val active = activeConfigurationId?.let { id ->
+            (0 until device.configurationCount)
+                .map { device.getConfiguration(it) }
+                .firstOrNull { it.id == id }
+        }
+        val interfaces = if (active != null) {
+            (0 until active.interfaceCount).map { active.getInterface(it) }
+        } else {
+            (0 until device.interfaceCount).map { device.getInterface(it) }
+        }
+        return interfaces.filter { isMuxInterface(it) }
     }
 
     private fun muxPlistPacket(messageType: String, tag: Int, fields: String): ByteArray {
