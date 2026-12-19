@@ -653,8 +653,13 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
-                        status.text = "Протокол usbmux отвечает"
-                        deviceInfo.text = "Нативный USB-транспорт: успешно\n$result\n\nКонфигурация и интерфейс выбраны через libusb/KernelSU. Следующий этап — встроенный TCP-over-USB transport, затем Lockdown pairing/TLS и чтение разрешённых сведений iPhone."
+                        if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
+                            status.text = "USB и TCP Lockdown доступны"
+                            deviceInfo.text = "Нативный USBMux и TCP-подключение к службе Lockdown подтверждены.\n$result\n\nСледующий этап — обмен Lockdown plist, pairing и TLS. Сведения об iPhone пока не запрашивались."
+                        } else {
+                            status.text = "USBMux отвечает · проверка Lockdown"
+                            deviceInfo.text = "USBMux handshake прошёл успешно.\n$result\n\nTCP-подключение к Lockdown пока не подтверждено. На следующем этапе проверим ответ службы и причину отказа."
+                        }
                     } else {
                         status.text = "Не удалось согласовать usbmux"
                         deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\n\n$result\n\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
