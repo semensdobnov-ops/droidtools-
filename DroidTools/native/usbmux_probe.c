@@ -1,0 +1,290 @@
+#include <libusb.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+
+#define APPLE_VID 0x05ac
+#define MUX_CLASS 0xff
+#define MUX_SUBCLASS 0xfe
+#define MUX_PROTOCOL 0x02
+#define RX_CAPACITY 4096
+
+struct rx_state {
+    int done;
+    enum libusb_transfer_status status;
+    int actual_length;
+};
+
+static void LIBUSB_CALL rx_complete(struct libusb_transfer *transfer) {
+    struct rx_state *state = (struct rx_state *)transfer->user_data;
+    state->status = transfer->status;
+    state->actual_length = transfer->actual_length;
+    state->done = 1;
+}
+
+static void print_libusb_error(const char *where, int code) {
+    fprintf(stderr, "%s: %s (%d)\n", where, libusb_error_name(code), code);
+}
+
+static int find_mux_target(libusb_device *device,
+                           int *configuration_value,
+                           int *interface_number,
+                           uint8_t *endpoint_in,
+                           uint8_t *endpoint_out) {
+    struct libusb_device_descriptor descriptor;
+    int rc = libusb_get_device_descriptor(device, &descriptor);
+    if (rc != 0) return rc;
+
+    for (int ci = descriptor.bNumConfigurations - 1; ci >= 0; --ci) {
+        struct libusb_config_descriptor *config = NULL;
+        rc = libusb_get_config_descriptor(device, (uint8_t)ci, &config);
+        if (rc != 0 || !config) continue;
+
+        int found = 0;
+        for (int i = 0; i < config->bNumInterfaces && !found; ++i) {
+            const struct libusb_interface *interface = &config->interface[i];
+            for (int a = 0; a < interface->num_altsetting; ++a) {
+                const struct libusb_interface_descriptor *alt = &interface->altsetting[a];
+                if (alt->bInterfaceClass != MUX_CLASS ||
+                    alt->bInterfaceSubClass != MUX_SUBCLASS ||
+                    alt->bInterfaceProtocol != MUX_PROTOCOL ||
+                    alt->bNumEndpoints != 2) continue;
+
+                uint8_t in = 0, out = 0;
+                for (int e = 0; e < alt->bNumEndpoints; ++e) {
+                    const struct libusb_endpoint_descriptor *ep = &alt->endpoint[e];
+                    if ((ep->bmAttributes & LIBUSB_TRANSFER_TYPE_MASK) != LIBUSB_TRANSFER_TYPE_BULK) continue;
+                    if ((ep->bEndpointAddress & LIBUSB_ENDPOINT_DIR_MASK) == LIBUSB_ENDPOINT_IN) in = ep->bEndpointAddress;
+                    else out = ep->bEndpointAddress;
+                }
+                if (in && out) {
+                    *configuration_value = config->bConfigurationValue;
+                    *interface_number = alt->bInterfaceNumber;
+                    *endpoint_in = in;
+                    *endpoint_out = out;
+                    found = 1;
+                    break;
+                }
+            }
+        }
+        libusb_free_config_descriptor(config);
+        if (found) return 0;
+    }
+    return LIBUSB_ERROR_NOT_FOUND;
+}
+
+static int send_packet(libusb_device_handle *handle, uint8_t endpoint,
+                       const unsigned char *data, int length) {
+    int transferred = 0;
+    int rc = libusb_bulk_transfer(handle, endpoint, (unsigned char *)data,
+                                  length, &transferred, 7000);
+    if (rc != 0) return rc;
+    if (transferred != length) return LIBUSB_ERROR_IO;
+    return 0;
+}
+
+static int run_probe(uint8_t bus, uint8_t address) {
+    libusb_context *context = NULL;
+    libusb_device **devices = NULL;
+    libusb_device_handle *handle = NULL;
+    libusb_device *target = NULL;
+    struct libusb_transfer *rx = NULL;
+    unsigned char *rx_buffer = NULL;
+    int rc = libusb_init(&context);
+    if (rc != 0) {
+        print_libusb_error("libusb_init", rc);
+        return 10;
+    }
+
+    ssize_t count = libusb_get_device_list(context, &devices);
+    if (count < 0) {
+        print_libusb_error("libusb_get_device_list", (int)count);
+        libusb_exit(context);
+        return 11;
+    }
+
+    for (ssize_t i = 0; i < count; ++i) {
+        struct libusb_device_descriptor d;
+        if (libusb_get_device_descriptor(devices[i], &d) != 0) continue;
+        if (d.idVendor == APPLE_VID &&
+            libusb_get_bus_number(devices[i]) == bus &&
+            libusb_get_device_address(devices[i]) == address) {
+            target = devices[i];
+            break;
+        }
+    }
+
+    if (!target) {
+        fprintf(stderr, "APPLE_USB_DEVICE_NOT_FOUND bus=%u address=%u\n", bus, address);
+        libusb_free_device_list(devices, 1);
+        libusb_exit(context);
+        return 12;
+    }
+
+    int config_value = 0, interface_number = -1;
+    uint8_t ep_in = 0, ep_out = 0;
+    rc = find_mux_target(target, &config_value, &interface_number, &ep_in, &ep_out);
+    if (rc != 0) {
+        print_libusb_error("find Apple usbmux interface", rc);
+        libusb_free_device_list(devices, 1);
+        libusb_exit(context);
+        return 13;
+    }
+
+    rc = libusb_open(target, &handle);
+    if (rc != 0) {
+        print_libusb_error("libusb_open", rc);
+        libusb_free_device_list(devices, 1);
+        libusb_exit(context);
+        return 14;
+    }
+
+    int current_config = 0;
+    rc = libusb_get_configuration(handle, &current_config);
+    if (rc != 0) {
+        print_libusb_error("libusb_get_configuration", rc);
+        goto cleanup;
+    }
+    fprintf(stdout, "USB_CONFIG current=%d target=%d interface=%d ep_in=0x%02x ep_out=0x%02x\n",
+            current_config, config_value, interface_number, ep_in, ep_out);
+    fflush(stdout);
+
+    if (current_config != config_value) {
+        struct libusb_config_descriptor *config = NULL;
+        rc = libusb_get_config_descriptor_by_value(target, (uint8_t)config_value, &config);
+        if (rc == 0 && config) {
+            for (int i = 0; i < config->bNumInterfaces; ++i) {
+                int number = config->interface[i].altsetting[0].bInterfaceNumber;
+                int active = libusb_kernel_driver_active(handle, number);
+                if (active == 1) {
+                    int detach_rc = libusb_detach_kernel_driver(handle, number);
+                    if (detach_rc != 0) print_libusb_error("libusb_detach_kernel_driver", detach_rc);
+                }
+            }
+            libusb_free_config_descriptor(config);
+        }
+        rc = libusb_set_configuration(handle, config_value);
+        if (rc != 0) {
+            print_libusb_error("libusb_set_configuration", rc);
+            goto cleanup;
+        }
+    }
+
+    rc = libusb_claim_interface(handle, interface_number);
+    if (rc != 0) {
+        print_libusb_error("libusb_claim_interface", rc);
+        goto cleanup;
+    }
+
+    rx_buffer = (unsigned char *)calloc(1, RX_CAPACITY);
+    rx = libusb_alloc_transfer(0);
+    if (!rx_buffer || !rx) {
+        rc = LIBUSB_ERROR_NO_MEM;
+        print_libusb_error("allocate USB receive transfer", rc);
+        libusb_release_interface(handle, interface_number);
+        goto cleanup;
+    }
+
+    struct rx_state state;
+    memset(&state, 0, sizeof(state));
+    libusb_fill_bulk_transfer(rx, handle, ep_in, rx_buffer, RX_CAPACITY,
+                              rx_complete, &state, 7000);
+    rc = libusb_submit_transfer(rx);
+    if (rc != 0) {
+        print_libusb_error("libusb_submit_transfer(IN)", rc);
+        libusb_release_interface(handle, interface_number);
+        goto cleanup;
+    }
+
+    // usbmux MUX_PROTO_VERSION (legacy header + version payload).
+    unsigned char version_request[20] = {
+        0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x14,
+        0x00,0x00,0x00,0x02, 0x00,0x00,0x00,0x00,
+        0x00,0x00,0x00,0x00
+    };
+    rc = send_packet(handle, ep_out, version_request, sizeof(version_request));
+    if (rc != 0) {
+        print_libusb_error("send usbmux VERSION", rc);
+        libusb_cancel_transfer(rx);
+        libusb_release_interface(handle, interface_number);
+        goto cleanup;
+    }
+
+    while (!state.done) {
+        struct timeval timeout = {0, 100000};
+        rc = libusb_handle_events_timeout_completed(context, &timeout, &state.done);
+        if (rc != 0 && rc != LIBUSB_ERROR_INTERRUPTED) {
+            print_libusb_error("libusb_handle_events", rc);
+            break;
+        }
+    }
+    if (!state.done || state.status != LIBUSB_TRANSFER_COMPLETED) {
+        fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d\n", state.status, state.actual_length);
+        if (rx) { libusb_cancel_transfer(rx); }
+        libusb_release_interface(handle, interface_number);
+        rc = LIBUSB_ERROR_TIMEOUT;
+        goto cleanup;
+    }
+
+    if (state.actual_length < 20) {
+        fprintf(stderr, "USBMUX_SHORT_REPLY bytes=%d expected_at_least=20\n", state.actual_length);
+        libusb_release_interface(handle, interface_number);
+        rc = LIBUSB_ERROR_IO;
+        goto cleanup;
+    }
+
+    uint32_t protocol = ((uint32_t)rx_buffer[0] << 24) | ((uint32_t)rx_buffer[1] << 16) |
+                        ((uint32_t)rx_buffer[2] << 8) | rx_buffer[3];
+    uint32_t packet_length = ((uint32_t)rx_buffer[4] << 24) | ((uint32_t)rx_buffer[5] << 16) |
+                             ((uint32_t)rx_buffer[6] << 8) | rx_buffer[7];
+    uint32_t major = ((uint32_t)rx_buffer[8] << 24) | ((uint32_t)rx_buffer[9] << 16) |
+                     ((uint32_t)rx_buffer[10] << 8) | rx_buffer[11];
+    uint32_t minor = ((uint32_t)rx_buffer[12] << 24) | ((uint32_t)rx_buffer[13] << 16) |
+                     ((uint32_t)rx_buffer[14] << 8) | rx_buffer[15];
+
+    if (protocol != 0 || packet_length < 20 || major < 1 || major > 2) {
+        fprintf(stderr, "USBMUX_BAD_VERSION protocol=%u packet_length=%u major=%u minor=%u bytes=%d\n",
+                protocol, packet_length, major, minor, state.actual_length);
+        libusb_release_interface(handle, interface_number);
+        rc = LIBUSB_ERROR_IO;
+        goto cleanup;
+    }
+
+    if (major >= 2) {
+        unsigned char setup[17] = {
+            0x00,0x00,0x00,0x02, 0x00,0x00,0x00,0x11,
+            0xfe,0xed,0xfa,0xce, 0x00,0x00,0xff,0xff, 0x07
+        };
+        rc = send_packet(handle, ep_out, setup, sizeof(setup));
+        if (rc != 0) print_libusb_error("send usbmux SETUP", rc);
+    }
+
+    fprintf(stdout, "USBMUX_HANDSHAKE_OK version=%u.%u configuration=%d interface=%d ep_in=0x%02x ep_out=0x%02x\n",
+            major, minor, config_value, interface_number, ep_in, ep_out);
+    fflush(stdout);
+    libusb_release_interface(handle, interface_number);
+    rc = 0;
+
+cleanup:
+    if (rx) libusb_free_transfer(rx);
+    free(rx_buffer);
+    if (handle) libusb_close(handle);
+    if (devices) libusb_free_device_list(devices, 1);
+    libusb_exit(context);
+    return rc == 0 ? 0 : 20;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS\n");
+        return 2;
+    }
+    char *end = NULL;
+    long bus = strtol(argv[1], &end, 10);
+    if (!end || *end || bus < 0 || bus > 255) return 2;
+    long address = strtol(argv[2], &end, 10);
+    if (!end || *end || address < 0 || address > 255) return 2;
+    return run_probe((uint8_t)bus, (uint8_t)address);
+}
