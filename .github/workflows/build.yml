@@ -16,6 +16,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: 27.2.12479018
+
+      - name: Build ARM64 libusb helper
+        run: |
+          git clone --depth 1 --branch v1.0.30 https://github.com/libusb/libusb.git DroidTools/native/libusb
+          cd DroidTools/native
+          "$ANDROID_HOME/ndk/27.2.12479018/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
+          mkdir -p ../app/src/main/assets/native/arm64-v8a
+          cp libs/arm64-v8a/droidmux_probe ../app/src/main/assets/native/arm64-v8a/droidmux_probe
+          cp libs/arm64-v8a/libusb1.0.so ../app/src/main/assets/native/arm64-v8a/libusb1.0.so
+          test -s ../app/src/main/assets/native/arm64-v8a/droidmux_probe
+          test -s ../app/src/main/assets/native/arm64-v8a/libusb1.0.so
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
