@@ -24,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var probeButton: Button
     private var currentAppleDevice: UsbDevice? = null
     private var darkTheme = false
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
 
@@ -514,32 +516,32 @@ class MainActivity : Activity() {
 
     private fun checkRootDiagnostics() {
         status.text = "Проверка Root / KernelSU и USB sysfs…"
-        val command = """
-            id
-            echo "--- Apple USB sysfs identifiers ---"
-            grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/busnum /sys/bus/usb/devices/*/devnum /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1
-            echo "--- USB interface descriptors and drivers ---"
-            grep -H . /sys/bus/usb/devices/*:*/* 2>/dev/null | head -100
-            echo "--- usbfs permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-        """.trimIndent()
-        val output = try {
-            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-            if (!process.waitFor(8, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                "Root-команда не ответила за 8 секунд."
-            } else {
-                val result = process.inputStream.bufferedReader().use { it.readText() }.trim()
-                "Exit code: " + process.exitValue() + "\\n" + result
+        ioExecutor.execute {
+            val command = "id; echo '--- USB device identifiers ---'; grep -H . /sys/bus/usb/devices/*/idVendor /sys/bus/usb/devices/*/idProduct /sys/bus/usb/devices/*/authorized /sys/bus/usb/devices/*/bConfigurationValue 2>&1; echo '--- interface driver links ---'; ls -l /sys/bus/usb/devices/*:*/driver 2>&1; echo '--- usbfs permissions ---'; ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30"
+            val output = try {
+                val process = ProcessBuilder("su", "-c", "timeout 8s sh -c \"" + command.replace("\\\"", "\\\\\\\"") + "\"")
+                    .redirectErrorStream(true).start()
+                val reader = Thread { }
+                val outputFuture = java.util.concurrent.FutureTask<String> { process.inputStream.bufferedReader().use { it.readText() } }
+                Thread(outputFuture).apply { isDaemon = true; start() }
+                if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    "Root-команда превысила лимит 10 секунд."
+                } else {
+                    val result = try { outputFuture.get(2, TimeUnit.SECONDS).trim() } catch (_: Exception) { "Не удалось прочитать вывод команды." }
+                    "Exit code: ${'$'}{process.exitValue()}\\n" + result
+                }
+            } catch (e: Exception) {
+                e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
             }
-        } catch (e: Exception) {
-            e.javaClass.simpleName + ": " + (e.message ?: "не удалось запустить su")
+            runOnUiThread {
+                if (!isFinishing) {
+                    status.text = if (output.contains("uid=0")) "Root доступен · USB sysfs проверен" else "Root не подтверждён"
+                    deviceInfo.text = "KernelSU / USB sysfs — диагностика только для чтения:\\n\\n" + output + "\\n\\nНастройки USB и драйверы не изменялись."
+                }
+            }
         }
-        status.text = if (output.contains("uid=0")) "Root доступен · USB sysfs проверен" else "Root не подтверждён"
-        deviceInfo.text = "KernelSU / USB sysfs — диагностика только для чтения:\\n\\n" + output +
-            "\\n\\nНичего не изменялось: конфигурации, разрешения и драйверы USB не переключались."
     }
-
     private fun hasBulkInAndOut(intf: UsbInterface): Boolean {
         var hasIn = false
         var hasOut = false
@@ -581,7 +583,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.2 · iOS-inspired interface.")
+        append("\n\nDroidTools 0.4.4 · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
@@ -611,5 +613,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         try { unregisterReceiver(usbReceiver) } catch (_: Exception) { }
+        ioExecutor.shutdownNow()
     }
 }
