@@ -19,7 +19,7 @@ jobs:
       - name: Setup Android NDK
         uses: android-actions/setup-android@v3
         with:
-          ndk-version: 27.2.12479018
+          packages: ndk;27.2.12479018
 
       - name: Build ARM64 libusb helper
         run: |
