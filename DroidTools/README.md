@@ -1,18 +1,20 @@
-# DroidTools 0.2.0
+# DroidTools 0.3.0
 
 Android USB diagnostics prototype for connecting an iPhone to an Android host.
 
-## Current stage
+## Included in 0.3.0
 - Detect Apple USB devices.
 - Request Android USB Host permission.
-- Display USB interface class/subclass/protocol and endpoint descriptors.
+- Display USB interface and endpoint descriptors.
+- Find the Apple usbmux-style interface descriptor (class FF, subclass FE, protocol 02) with bulk IN and OUT endpoints.
+- Open the USB device and attempt to claim/release that interface using Android USB Host APIs.
 
-This build is a transport-diagnostics milestone. It does **not** yet perform usbmuxd, Lockdown pairing, or read iOS device information.
+## Not included yet
+- usbmuxd packet exchange.
+- Lockdown pairing or pairing-record management.
+- Reading iOS device information.
+- AFC / House Arrest file access.
 
-## Planned
-1. Implement or integrate usbmuxd over Android USB Host.
-2. Perform the user-approved Lockdown pairing flow.
-3. Read device information using the iOS lockdown service.
-4. Add AFC/House Arrest access where iOS permits it.
+A successful interface claim only confirms that Android can access the candidate USB interface. It does not mean that usbmuxd is working or that the iPhone is paired.
 
 Root on Android does not bypass iOS trust, passcode, Activation Lock, or app sandbox protections.
