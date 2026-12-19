@@ -624,7 +624,7 @@ class MainActivity : Activity() {
             val command = """
                 PREFIX=/data/data/com.termux/files/usr
                 export PREFIX
-                export PATH="\$PREFIX/bin:\$PATH"
+                export PATH="${'PREFIX/bin:\$PATH"
                 export LD_LIBRARY_PATH="\$PREFIX/lib"
                 mkdir -p "\$PREFIX/var/run" "\$PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
                 if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
@@ -655,6 +655,552 @@ class MainActivity : Activity() {
                 done
                 BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
                 printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin:${'PATH"
+                export LD_LIBRARY_PATH="\$PREFIX/lib"
+                mkdir -p "\$PREFIX/var/run" "\$PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PATH"
+                export LD_LIBRARY_PATH="${'PREFIX/lib"
+                mkdir -p "\$PREFIX/var/run" "\$PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/lib"
+                mkdir -p "${'PREFIX/var/run" "\$PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/run" "${'PREFIX/var/lib/lockdown" "\$PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/lib/lockdown" "${'PREFIX/var/log"
+                if [ ! -x "\$PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/log"
+                if [ ! -x "${'PREFIX/bin/usbmuxd" ] || [ ! -x "\$PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/usbmuxd" ] || [ ! -x "${'PREFIX/bin/idevice_id" ] || [ ! -x "\$PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/idevice_id" ] || [ ! -x "${'PREFIX/bin/ideviceinfo" ] || [ ! -x "\$PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/ideviceinfo" ] || [ ! -x "${'PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "\$PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/idevicepair" ]; then
+                    echo "DROIDTOOLS_ERROR:TERMUX_PACKAGES_MISSING"
+                    exit 10
+                fi
+                if [ ! -S "${'PREFIX/var/run/usbmuxd" ]; then
+                    nohup "\$PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/run/usbmuxd" ]; then
+                    nohup "${'PREFIX/bin/usbmuxd" -f > "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/usbmuxd" -f > "${'PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:\$PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/log/droidtools-usbmuxd.log" 2>&1 < /dev/null &
+                    sleep 3
+                fi
+                export USBMUXD_SOCKET_ADDRESS="UNIX:${'PREFIX/var/run/usbmuxd"
+                UDID=\$("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/run/usbmuxd"
+                UDID=${'("\$PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}("${'PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "\$UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/idevice_id" -l 2>&1 | head -n 1)
+                if [ -z "${'UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "\$PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}UDID" ]; then
+                    echo "DROIDTOOLS_ERROR:NO_DEVICE_IN_USBMUX"
+                    cat "${'PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=\$UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/var/log/droidtools-usbmuxd.log" 2>/dev/null
+                    exit 11
+                fi
+                echo "__UDID__=${'UDID"
+                "\$PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}UDID"
+                "${'PREFIX/bin/idevicepair" -u "\$UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/idevicepair" -u "${'UDID" pair
+                PAIR_CODE=\$?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}UDID" pair
+                PAIR_CODE=${'?
+                if [ "\$PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}?
+                if [ "${'PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PAIR_CODE" -ne 0 ]; then
+                    echo "DROIDTOOLS_ERROR:PAIRING_REQUIRED_OR_FAILED"
+                    exit 12
+                fi
+                for KEY in DeviceName ProductType ProductVersion SerialNumber UniqueDeviceID; do
+                    VALUE=${'("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}("${'PREFIX/bin/ideviceinfo" -u "\$UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/ideviceinfo" -u "${'UDID" -k "\$KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}UDID" -k "${'KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "\$KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}KEY" 2>&1)
+                    printf '__FIELD__%s=%s\n' "${'KEY" "\$VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}KEY" "${'VALUE"
+                done
+                BATTERY=\$("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}VALUE"
+                done
+                BATTERY=${'("\$PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}("${'PREFIX/bin/ideviceinfo" -u "\$UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}PREFIX/bin/ideviceinfo" -u "${'UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "\$BATTERY"
+}UDID" -q com.apple.mobile.battery -k BatteryCurrentCapacity 2>&1)
+                printf '__FIELD__BatteryCurrentCapacity=%s\n' "${'BATTERY"
+}BATTERY"
             """.trimIndent()
 
             val output = try {
