@@ -110,7 +110,7 @@ class MainActivity : Activity() {
             tag = "probe"
         }
         val note = TextView(this).apply {
-            text = "\nDroidTools 0.3.3 · Apple USB interface check\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
+            text = "\nDroidTools 0.3.4 · Apple USB interface diagnostics\n\nПроверка открывает и временно захватывает найденный Apple USB-интерфейс передачи данных. Это ещё не usbmuxd, не Lockdown pairing и не чтение данных iOS."
             textSize = 13f
             setTextColor(0xFFADB7C4.toInt())
             setPadding(0, 16, 0, 0)
@@ -172,8 +172,8 @@ class MainActivity : Activity() {
         }
 
         val candidates = (0 until device.interfaceCount)
-            .map { device.getInterface(it) }
-            .filter { intf ->
+            .map { index -> index to device.getInterface(index) }
+            .filter { (_, intf) ->
                 intf.interfaceClass == 0xFF &&
                     intf.interfaceSubclass == 0xFE &&
                     intf.interfaceProtocol == 0x02 &&
@@ -202,8 +202,8 @@ class MainActivity : Activity() {
         }
         var claimed: UsbInterface? = null
         try {
-            for (intf in candidates) {
-                val label = "interface ${intf.id}, alternate ${intf.alternateSetting}"
+            for ((descriptorIndex, intf) in candidates) {
+                val label = "descriptor index ${descriptorIndex + 1}, Android ID ${intf.id}, alternate ${intf.alternateSetting}"
                 val ok = try {
                     connection.claimInterface(intf, true)
                 } catch (e: Exception) {
@@ -223,20 +223,24 @@ class MainActivity : Activity() {
             connection.close()
         }
 
-        val candidateText = candidates.joinToString("\n") {
-            "ID ${it.id}, alternate ${it.alternateSetting}, endpoints ${it.endpointCount}"
+        val candidateText = candidates.joinToString("\n") { (index, intf) ->
+            "Descriptor index ${index + 1}, Android ID ${intf.id}, alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
         }
+        val descriptorText = "Raw USB descriptors (first 256 bytes):\n" +
+            if (rawDescriptorDump.isBlank()) "(empty)" else rawDescriptorDump
         if (claimed != null) {
             status.text = "Apple USB-интерфейс захвачен"
             deviceInfo.text = basicDescription(device) +
                 "\n\nУспешно: interface ID ${claimed.id}, alternate ${claimed.alternateSetting}." +
                 "\n\nКандидаты:\n$candidateText" +
+                "\n\n$descriptorText" +
                 "\n\nAndroid открыл устройство и захватил интерфейс. usbmuxd-пакеты, Lockdown pairing и чтение iOS ещё не реализованы."
         } else {
             status.text = "Не удалось захватить Apple USB-интерфейс"
             deviceInfo.text = basicDescription(device) +
                 "\n\nКандидаты (включая alternate setting):\n$candidateText" +
                 "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
+                "\n\n$descriptorText" +
                 "\n\nЭто диагностический результат Android USB Host API; он не означает, что iPhone не доверяет этому телефону."
         }
     }
@@ -282,7 +286,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.3.3 показывает USB-дескрипторы и расширенную диагностику доступа. Сопряжение и данные iOS ещё не получены.")
+        append("\n\nDroidTools 0.3.4 показывает USB-дескрипторы и расширенную диагностику доступа. Сопряжение и данные iOS ещё не получены.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
