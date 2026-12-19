@@ -46,16 +46,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.3.2-Signed-APK
+          name: DroidTools-0.3.3-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.2
-          name: DroidTools 0.3.2
-          body: "DroidTools 0.3.2. First release signed with the persistent DroidTools signing key. Install once over the old version; later releases signed with this same key can update in place."
+          tag_name: v0.3.3
+          name: DroidTools 0.3.3
+          body: "DroidTools 0.3.3. First release signed with the persistent DroidTools signing key. Install once over the old version; later releases signed with this same key can update in place."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
