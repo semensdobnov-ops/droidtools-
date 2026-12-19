@@ -704,7 +704,6 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             status.text = "Lockdown отвечает · iPhone на связи"
-                            val typeLine = result.lineSequence().firstOrNull { it.contains("<key>Type</key>") }
                             deviceInfo.text = "USBMux и TCP Lockdown работают. Служба Lockdown вернула ответ на QueryType.\n$result\n\nСледующий этап — pairing record, Pair/ValidatePair и TLS, затем запрос сведений об устройстве."
                         } else if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
                             status.text = "USB и TCP Lockdown доступны"
