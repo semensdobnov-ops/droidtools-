@@ -286,7 +286,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             }
             if (stream_length >= 4 && expected_length == 0) {
                 expected_length = get_be32(stream);
-                if (expected_length == 0 || expected_length > 65536) {
+                if (expected_length == 0 || expected_length > sizeof(stream) - 5) {
                     fprintf(stderr, "LOCKDOWN_BAD_PLIST_LENGTH=%u\n", expected_length);
                     return -15;
                 }
