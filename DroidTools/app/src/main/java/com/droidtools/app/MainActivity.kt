@@ -273,736 +273,369 @@ class MainActivity : Activity() {
         status.text = "Проверка Root / KernelSU и USB sysfs…"
         val command = """
             id
-            echo "--- Apple USB device nodes ---"
-            found=0
-            for d in /sys/bus/usb/devices/*; do
-              [ -r "${'d/idVendor" ] || continue
-              vendor=$(cat "$d/idVendor" 2>/dev/null)
-              [ "$vendor" = "05ac" ] || continue
-              found=1
-              echo "DEVICE: $d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- Apple USB sysfs ---"
+            for f in /sys/bus/usb/devices/*/idVendor; do
+              [ -r "${'f" ] || continue
+              [ "$(cat "$f" 2>/dev/null)" = "05ac" ] || continue
+              d="${f%/idVendor}"
+              echo "DEVICE=$d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="$d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/idVendor" ] || continue
-              vendor=${'(cat "$d/idVendor" 2>/dev/null)
-              [ "$vendor" = "05ac" ] || continue
-              found=1
-              echo "DEVICE: $d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}f" ] || continue
+              [ "${'(cat "$f" 2>/dev/null)" = "05ac" ] || continue
+              d="${f%/idVendor}"
+              echo "DEVICE=$d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="$d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(cat "${'d/idVendor" 2>/dev/null)
-              [ "$vendor" = "05ac" ] || continue
-              found=1
-              echo "DEVICE: $d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(cat "${'f" 2>/dev/null)" = "05ac" ] || continue
+              d="${f%/idVendor}"
+              echo "DEVICE=$d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="$d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/idVendor" 2>/dev/null)
-              [ "${'vendor" = "05ac" ] || continue
-              found=1
-              echo "DEVICE: $d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}f" 2>/dev/null)" = "05ac" ] || continue
+              d="${'{f%/idVendor}"
+              echo "DEVICE=$d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="$d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}vendor" = "05ac" ] || continue
-              found=1
-              echo "DEVICE: ${'d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "$d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}{f%/idVendor}"
+              echo "DEVICE=${'d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="$d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d"
-              for f in idVendor idProduct busnum devnum devpath speed authorized bConfigurationValue bNumConfigurations manufacturer product; do
-                [ -r "${'d/$f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}d"
+              for name in idVendor idProduct busnum devnum speed authorized bConfigurationValue bNumConfigurations; do
+                p="${'d/$name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/${'f" ] && echo "  $f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}d/${'name"
+                [ -r "$p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f" ] && echo "  ${'f=$(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}name"
+                [ -r "${'p" ] && echo "$name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f=${'(cat "$d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}p" ] && echo "${'name=$(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(cat "${'d/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}name=${'(cat "$p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/${'f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(cat "${'p" 2>/dev/null)"
               done
-              bus=$(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "$d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}p" 2>/dev/null)"
               done
-              bus=${'(cat "$d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(cat "${'d/busnum" 2>/dev/null)
-              dev=$(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/busnum" 2>/dev/null)
-              dev=${'(cat "$d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(cat "${'d/devnum" 2>/dev/null)
-              if [ -n "$bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d/devnum" 2>/dev/null)
-              if [ -n "${'bus" ] && [ -n "$dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}bus" ] && [ -n "${'dev" ]; then
-                node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}dev" ]; then
-                node=${'(printf '/dev/bus/usb/%03d/%03d' "$bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(printf '/dev/bus/usb/%03d/%03d' "${'bus" "$dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}bus" "${'dev")
-                echo "  usbfs node: $node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}dev")
-                echo "  usbfs node: ${'node"
-                ls -l "$node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}node"
-                ls -l "${'node" 2>&1
-              fi
-              echo "  INTERFACES:"
-              for i in "$d":*; do
-                [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
-                done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
-              done
-            done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}node" 2>&1
-              fi
-              echo "  INTERFACES:"
+              echo "INTERFACES:"
               for i in "${'d":*; do
                 [ -d "$i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}d":*; do
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}d":*; do
                 [ -d "${'i" ] || continue
-                echo "    $i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+                echo "$i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i" ] || continue
-                echo "    ${'i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "$i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}i" ] || continue
+                echo "${'i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="$i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i"
-                for f in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
-                  [ -r "${'i/$f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}i"
+                for name in bInterfaceNumber bAlternateSetting bInterfaceClass bInterfaceSubClass bInterfaceProtocol; do
+                  p="${'i/$name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i/${'f" ] && echo "      $f=$(cat "$i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}i/${'name"
+                  [ -r "$p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f" ] && echo "      ${'f=$(cat "$i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}name"
+                  [ -r "${'p" ] && echo "  $name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f=${'(cat "$i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}p" ] && echo "  ${'name=$(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(cat "${'i/$f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}name=${'(cat "$p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i/${'f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(cat "${'p" 2>/dev/null)"
                 done
-                if [ -L "$i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "$i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}f" 2>/dev/null)"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}p" 2>/dev/null)"
                 done
-                if [ -L "${'i/driver" ]; then
-                  echo "      driver=$(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+                if [ -L "${'i/driver" ]; then echo "  driver=$(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i/driver" ]; then
-                  echo "      driver=${'(readlink "$i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}i/driver" ]; then echo "  driver=${'(readlink "$i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}(readlink "${'i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(readlink "${'i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=$(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "$found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}i/driver")"
-                else
-                  echo "      driver=(none)"
-                fi
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}i/driver")"; else echo "  driver=(none)"; fi
               done
+              bus=${'(cat "$d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
             done
-            [ "${'found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
-            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
-}found" = "1" ] || echo "No Apple VID 05ac node found in sysfs."
-            echo "--- USB permissions ---"
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(cat "${'d/busnum" 2>/dev/null); dev=$(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}d/busnum" 2>/dev/null); dev=${'(cat "$d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(cat "${'d/devnum" 2>/dev/null)
+              if [ -n "$bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}d/devnum" 2>/dev/null)
+              if [ -n "${'bus" ] && [ -n "$dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}bus" ] && [ -n "${'dev" ]; then node=$(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}dev" ]; then node=${'(printf "/dev/bus/usb/%03d/%03d" "$bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}(printf "/dev/bus/usb/%03d/%03d" "${'bus" "$dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}bus" "${'dev"); ls -l "$node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}dev"); ls -l "${'node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
+            ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30}node" 2>&1; fi
+            done
+            echo "--- usbfs permissions ---"
             ls -ld /dev/bus/usb /dev/bus/usb/* 2>&1 | head -30
         """.trimIndent()
         val output = try {
