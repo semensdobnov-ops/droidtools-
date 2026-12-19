@@ -143,7 +143,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
     int transferred = 0;
-    int rc = send_mux_tcp(handle, endpoint_out, 1, 0xFFFF,
+    int rc = send_mux_tcp(handle, endpoint_out, 1, 0,
                           source_port, lockdown_port, 0, 0, 0x02);
     if (rc != 0) {
         print_libusb_error("send Lockdown TCP SYN", rc);
@@ -162,7 +162,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t protocol = get_be32(response);
     uint32_t packet_length = get_be32(response + 4);
     uint32_t magic = get_be32(response + 8);
-    uint16_t peer_mux_ack = get_be16(response + 14);
+    uint16_t peer_mux_tx = get_be16(response + 12);
     uint16_t peer_source = get_be16(response + 16);
     uint16_t peer_destination = get_be16(response + 18);
     uint32_t peer_seq = get_be32(response + 20);
@@ -189,7 +189,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
     uint32_t send_seq = 1;
     uint32_t recv_next = peer_seq + 1;
-    rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_ack,
+    rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_tx,
                       source_port, lockdown_port, send_seq, recv_next, 0x10);
     if (rc != 0) {
         print_libusb_error("send Lockdown TCP ACK", rc);
@@ -218,7 +218,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(packet + 4, mux_packet_length);
     put_be32(packet + 8, 0xfeedface);
     put_be16(packet + 12, 3);
-    put_be16(packet + 14, peer_mux_ack);
+    put_be16(packet + 14, peer_mux_tx);
     put_be16(packet + 16, source_port);
     put_be16(packet + 18, lockdown_port);
     put_be32(packet + 20, send_seq);
@@ -259,7 +259,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     packet_length, transferred, tcp_header_length);
             return -10;
         }
-        peer_mux_ack = get_be16(response + 14);
+        peer_mux_tx = get_be16(response + 12);
         peer_seq = get_be32(response + 20);
         flags = response[29];
         size_t payload_offset = 16 + tcp_header_length;
@@ -278,7 +278,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             memcpy(stream + stream_length, response + payload_offset, payload_length);
             stream_length += payload_length;
             recv_next += (uint32_t)payload_length;
-            rc = send_mux_tcp(handle, endpoint_out, 4, peer_mux_ack,
+            rc = send_mux_tcp(handle, endpoint_out, 4, peer_mux_tx,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc != 0) {
                 print_libusb_error("ACK Lockdown response", rc);
@@ -294,7 +294,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             if (expected_length > 0 && stream_length >= (size_t)expected_length + 4) break;
         } else if ((flags & 0x01) != 0) {
             recv_next += 1;
-            send_mux_tcp(handle, endpoint_out, 5, peer_mux_ack,
+            send_mux_tcp(handle, endpoint_out, 5, peer_mux_tx,
                          source_port, lockdown_port, send_seq, recv_next, 0x10);
             return -16;
         }
@@ -307,7 +307,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     stream[4 + expected_length] = 0;
     fprintf(stdout, "LOCKDOWN_QUERYTYPE_REPLY bytes=%u\n", expected_length);
     fprintf(stdout, "LOCKDOWN_PLIST=%s\n", (char *)(stream + 4));
-    send_mux_tcp(handle, endpoint_out, 6, peer_mux_ack,
+    send_mux_tcp(handle, endpoint_out, 6, peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
