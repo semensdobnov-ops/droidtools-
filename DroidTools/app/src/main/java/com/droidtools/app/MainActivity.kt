@@ -36,7 +36,8 @@ class MainActivity : Activity() {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (device != null && granted) {
                         currentAppleDevice = device
-                        showAppleDevice(device, "iPhone обнаружен · USB-доступ разрешён")
+                        showAppleDevice(device, "iPhone обнаружен · запускаю автоматическую USB-проверку…")
+                        checkAppleMuxInterface()
                     } else {
                         currentAppleDevice = null
                         status.text = "Доступ к USB не предоставлен"
@@ -156,7 +157,8 @@ class MainActivity : Activity() {
         if (usbManager.hasPermission(apple)) {
             currentAppleDevice = apple
             setProbeEnabled(true)
-            showAppleDevice(apple, "iPhone обнаружен · USB-доступ разрешён")
+            showAppleDevice(apple, "iPhone обнаружен · запускаю автоматическую USB-проверку…")
+            checkAppleMuxInterface()
         } else {
             currentAppleDevice = null
             setProbeEnabled(false)
