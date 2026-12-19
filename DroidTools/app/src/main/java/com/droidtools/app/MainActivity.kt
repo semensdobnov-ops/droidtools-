@@ -402,9 +402,75 @@ class MainActivity : Activity() {
             return
         }
 
+        status.text = "Проверяю USB-интерфейсы iPhone…"
+        setProbeEnabled(false)
+        ioExecutor.execute {
+            val result = try {
+                performAppleMuxInterfaceCheck(device)
+            } catch (e: Exception) {
+                "Ошибка USB-проверки" to (
+                    e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
+                )
+            }
+            runOnUiThread {
+                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                    status.text = result.first
+                    deviceInfo.text = result.second
+                    setProbeEnabled(true)
+                }
+            }
+        }
+    }
+
+    private fun readActiveConfigurationId(device: UsbDevice): Int? {
+        val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName) ?: return null
+        val bus = match.groupValues[1].toIntOrNull() ?: return null
+        val address = match.groupValues[2].toIntOrNull() ?: return null
+        val command = "for p in /sys/bus/usb/devices/*; do " +
+            "[ -r \"\$p/busnum\" ] || continue; " +
+            "[ \"\$(cat \"\$p/busnum\" 2>/dev/null)\" = \"$bus\" ] || continue; " +
+            "[ \"\$(cat \"\$p/devnum\" 2>/dev/null)\" = \"$address\" ] || continue; " +
+            "cat \"\$p/bConfigurationValue\" 2>/dev/null; exit 0; done"
+        return try {
+            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                null
+            } else {
+                process.inputStream.bufferedReader().use { it.readText().trim().lineSequence().firstOrNull()?.toIntOrNull() }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun performAppleMuxInterfaceCheck(device: UsbDevice): Pair<String, String> {
+        if (!usbManager.hasPermission(device)) {
+            return "Нет разрешения USB" to "Android не выдал приложению доступ к iPhone. Переподключи кабель и подтверди запрос USB."
+        }
+
         val configurations = (0 until device.configurationCount).map { device.getConfiguration(it) }
-        val candidates = (0 until device.interfaceCount).map { interfaceIndex ->
-            interfaceIndex to device.getInterface(interfaceIndex)
+        val activeConfigurationId = readActiveConfigurationId(device)
+        val activeConfiguration = configurations.firstOrNull { it.id == activeConfigurationId }
+
+        fun interfaceDescription(intf: UsbInterface): String {
+            val endpoints = (0 until intf.endpointCount).joinToString(", ") { index ->
+                val endpoint = intf.getEndpoint(index)
+                val direction = if (endpoint.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
+                val kind = when (endpoint.type) {
+                    UsbConstants.USB_ENDPOINT_XFER_BULK -> "BULK"
+                    UsbConstants.USB_ENDPOINT_XFER_INT -> "INTERRUPT"
+                    UsbConstants.USB_ENDPOINT_XFER_CONTROL -> "CONTROL"
+                    UsbConstants.USB_ENDPOINT_XFER_ISOC -> "ISO"
+                    else -> "TYPE-${endpoint.type}"
+                }
+                "$direction/$kind 0x${endpoint.address.toString(16).uppercase()}"
+            }
+            return "ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints [$endpoints]"
+        }
+
+        val allCandidates = configurations.flatMap { config ->
+            (0 until config.interfaceCount).map { index -> config.id to config.getInterface(index) }
         }.filter { (_, intf) ->
             intf.interfaceClass == 0xFF &&
                 intf.interfaceSubclass == 0xFE &&
@@ -412,54 +478,72 @@ class MainActivity : Activity() {
                 hasBulkInAndOut(intf)
         }
 
-        val configurationText = configurations.mapIndexed { index, config ->
+        val configurationText = configurations.joinToString("\n\n") { config ->
             buildString {
-                append("Configuration ${index + 1}: ID ${config.id}, interfaces ${config.interfaceCount}, max power ${config.maxPower} mA")
-                append(", self-powered=${config.isSelfPowered}, remote-wakeup=${config.isRemoteWakeup}")
+                append("Configuration ID ${config.id}: interfaces ${config.interfaceCount}, max power ${config.maxPower} mA")
                 for (i in 0 until config.interfaceCount) {
-                    val intf = config.getInterface(i)
-                    append("\n  Interface ${i + 1}: ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints ${intf.endpointCount}")
-                    for (e in 0 until intf.endpointCount) {
-                        val ep = intf.getEndpoint(e)
-                        val direction = if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
-                        val type = if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) "BULK" else "type ${ep.type}"
-                        append("\n    ${direction} ${type}, address 0x${ep.address.toString(16).uppercase()}, packet ${ep.maxPacketSize}")
-                    }
+                    append("\n  Interface ${i + 1}: ${interfaceDescription(config.getInterface(i))}")
                 }
             }
-        }.joinToString("\n\n")
+        }
+
+        if (activeConfiguration == null) {
+            val candidatesText = if (allCandidates.isEmpty()) {
+                "В конфигурациях не найден интерфейс Apple usbmux (FF/FE/02 с bulk IN/OUT)."
+            } else {
+                allCandidates.joinToString("\n") { (configurationId, intf) ->
+                    "Конфигурация $configurationId: ${interfaceDescription(intf)}"
+                }
+            }
+            return "Не удалось определить активную USB-конфигурацию" to
+                (basicDescription(device) +
+                    "\nUSB-путь Android: ${device.deviceName}" +
+                    "\nАктивная конфигурация из sysfs не определена. Не пытаюсь захватывать интерфейсы из других конфигураций, чтобы не вызвать ложный результат." +
+                    "\n\nНайденные usbmux-кандидаты во всех конфигурациях:\n$candidatesText" +
+                    "\n\nВсе конфигурации:\n$configurationText")
+        }
+
+        val candidates = (0 until activeConfiguration.interfaceCount)
+            .map { index -> index to activeConfiguration.getInterface(index) }
+            .filter { (_, intf) ->
+                intf.interfaceClass == 0xFF &&
+                    intf.interfaceSubclass == 0xFE &&
+                    intf.interfaceProtocol == 0x02 &&
+                    hasBulkInAndOut(intf)
+            }
 
         if (candidates.isEmpty()) {
-            status.text = "Apple usbmux-интерфейс не найден в конфигурациях"
-            deviceInfo.text = basicDescription(device) +
-                "\nUSB configurations: ${device.configurationCount}\n\n$configurationText"
-            return
+            val inactiveCandidates = allCandidates.filter { it.first != activeConfiguration.id }
+            val inactiveText = if (inactiveCandidates.isEmpty()) {
+                "В других конфигурациях подходящие интерфейсы также не найдены."
+            } else {
+                inactiveCandidates.joinToString("\n") { (configurationId, intf) ->
+                    "Конфигурация $configurationId: ${interfaceDescription(intf)}"
+                }
+            }
+            return "В активной конфигурации ${activeConfiguration.id} нет usbmux-интерфейса" to
+                (basicDescription(device) +
+                    "\nUSB-путь Android: ${device.deviceName}" +
+                    "\nАктивная конфигурация: ${activeConfiguration.id}" +
+                    "\n\n$candidatesText" +
+                    "\n\n$inactiveText" +
+                    "\n\nВсе конфигурации:\n$configurationText" +
+                    "\n\nВажно: раньше приложение искало интерфейсы сразу во всех конфигурациях. Теперь проверяется только активная конфигурация, потому что интерфейсы других конфигураций нельзя корректно захватить до переключения конфигурации.")
         }
 
-        val connection: UsbDeviceConnection? = usbManager.openDevice(device)
-        if (connection == null) {
-            status.text = "Не удалось открыть USB-устройство"
-            deviceInfo.text = "Android разрешил обнаружение, но openDevice() не вернул USB-соединение."
-            return
-        }
+        val connection = usbManager.openDevice(device)
+            ?: return "Не удалось открыть USB-устройство" to
+                "Android разрешил обнаружение iPhone, но UsbManager.openDevice() не вернул соединение.\nUSB-путь: ${device.deviceName}"
 
         val attempts = mutableListOf<String>()
-        val candidateText = candidates.joinToString("\n") { (interfaceIndex, intf) ->
-            "Active interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
-        }
-        val rawDescriptorDump = try {
-            connection.getRawDescriptors().take(256).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
-        } catch (e: Exception) {
-            "Не удалось прочитать raw descriptors: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
-        }
         var claimed: UsbInterface? = null
         try {
             for ((interfaceIndex, intf) in candidates) {
-                val label = "active interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
+                val label = "interface ${interfaceIndex + 1} (${interfaceDescription(intf)})"
                 val ok = try {
                     connection.claimInterface(intf, true)
                 } catch (e: Exception) {
-                    attempts += "$label: exception ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    attempts += "$label: ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                     false
                 }
                 attempts += "$label: claimInterface=$ok"
@@ -475,22 +559,22 @@ class MainActivity : Activity() {
             connection.close()
         }
 
-        val descriptorText = "Raw USB descriptors (first 256 bytes):\n" +
-            if (rawDescriptorDump.isBlank()) "(empty)" else rawDescriptorDump
-        if (claimed != null) {
-            status.text = "Apple USB-интерфейс захвачен"
-            deviceInfo.text = basicDescription(device) +
-                "\n\nУспешно: interface ID ${claimed.id}, alternate ${claimed.alternateSetting}." +
-                "\n\nКандидаты:\n$candidateText" +
-                "\n\n$descriptorText" +
-                "\n\nAndroid открыл устройство и захватил интерфейс. usbmuxd-пакеты, Lockdown pairing и чтение iOS ещё не реализованы."
+        val candidatesText = candidates.joinToString("\n") { (index, intf) ->
+            "Interface ${index + 1}: ${interfaceDescription(intf)}"
+        }
+        val resultText = basicDescription(device) +
+            "\nUSB-путь Android: ${device.deviceName}" +
+            "\nАктивная конфигурация: ${activeConfiguration.id}" +
+            "\n\nКандидаты в активной конфигурации:\n$candidatesText" +
+            "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
+            "\n\nВсе конфигурации:\n$configurationText"
+
+        return if (claimed != null) {
+            "Apple USB-интерфейс захвачен" to
+                (resultText + "\n\nИнтерфейс успешно открыт. Следующий этап — обмен usbmuxd и Lockdown pairing.")
         } else {
-            status.text = "Не удалось захватить Apple USB-интерфейс"
-            deviceInfo.text = basicDescription(device) +
-                "\n\nКандидаты (включая alternate setting):\n$candidateText" +
-                "\n\nРезультат попыток:\n${attempts.joinToString("\n")}" +
-                "\n\n$descriptorText" +
-                "\n\nЭто диагностический результат Android USB Host API; он не означает, что iPhone не доверяет этому телефону."
+            "Не удалось захватить Apple USB-интерфейс" to
+                (resultText + "\n\nПроверка ограничена активной конфигурацией. Системные драйверы и конфигурация USB не менялись.")
         }
     }
 
