@@ -189,21 +189,21 @@ class MainActivity : Activity() {
                 append(", self-powered=${config.isSelfPowered}, remote-wakeup=${config.isRemoteWakeup}")
                 for (i in 0 until config.interfaceCount) {
                     val intf = config.getInterface(i)
-                    append("\\n  Interface ${i + 1}: ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints ${intf.endpointCount}")
+                    append("\n  Interface ${i + 1}: ID ${intf.id}, alt ${intf.alternateSetting}, class 0x${intf.interfaceClass.toString(16).uppercase()}, subclass 0x${intf.interfaceSubclass.toString(16).uppercase()}, protocol 0x${intf.interfaceProtocol.toString(16).uppercase()}, endpoints ${intf.endpointCount}")
                     for (e in 0 until intf.endpointCount) {
                         val ep = intf.getEndpoint(e)
                         val direction = if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"
                         val type = if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) "BULK" else "type ${ep.type}"
-                        append("\\n    ${direction} ${type}, address 0x${ep.address.toString(16).uppercase()}, packet ${ep.maxPacketSize}")
+                        append("\n    ${direction} ${type}, address 0x${ep.address.toString(16).uppercase()}, packet ${ep.maxPacketSize}")
                     }
                 }
             }
-        }.joinToString("\\n\\n")
+        }.joinToString("\n\\n")
 
         if (candidates.isEmpty()) {
             status.text = "Apple usbmux-интерфейс не найден в конфигурациях"
             deviceInfo.text = basicDescription(device) +
-                "\\nUSB configurations: ${device.configurationCount}\\n\\n$configurationText"
+                "\nUSB configurations: ${device.configurationCount}\\n\\n$configurationText"
             return
         }
 
@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         }
 
         val attempts = mutableListOf<String>()
-        val candidateText = candidates.joinToString("\\n") { (configIndex, interfaceIndex, intf) ->
+        val candidateText = candidates.joinToString("\n") { (configIndex, interfaceIndex, intf) ->
             "Configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}, endpoints ${intf.endpointCount}"
         }
         val rawDescriptorDump = try {
@@ -228,7 +228,10 @@ class MainActivity : Activity() {
             for ((configIndex, interfaceIndex, intf) in candidates) {
                 val label = "configuration ${configIndex + 1}, interface ${interfaceIndex + 1} (ID ${intf.id}), alternate ${intf.alternateSetting}"
                 val ok = try {
-                    connection.claimInterface(intf, true)
+                    val config = configurations[configIndex]
+                    val configured = connection.setConfiguration(config.id)
+                    attempts += "$label: setConfiguration(${config.id})=$configured"
+                    configured && connection.claimInterface(intf, true)
                 } catch (e: Exception) {
                     attempts += "$label: exception ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                     false
