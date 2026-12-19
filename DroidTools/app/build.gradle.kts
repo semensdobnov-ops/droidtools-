@@ -11,8 +11,28 @@ android {
         applicationId = "com.droidtools.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("DROIDTOOLS_KEYSTORE_FILE")
+                ?: error("DROIDTOOLS_KEYSTORE_FILE is not configured")
+            storeFile = file(storePath)
+            storePassword = System.getenv("DROIDTOOLS_STORE_PASSWORD")
+                ?: error("DROIDTOOLS_STORE_PASSWORD is not configured")
+            keyAlias = System.getenv("DROIDTOOLS_KEY_ALIAS") ?: "droidtools"
+            keyPassword = System.getenv("DROIDTOOLS_KEY_PASSWORD")
+                ?: error("DROIDTOOLS_KEY_PASSWORD is not configured")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
