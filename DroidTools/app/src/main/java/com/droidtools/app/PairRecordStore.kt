@@ -50,6 +50,7 @@ internal object PairRecordStore {
 
     private const val PREFS = "droidtools_pairing_v1"
     private const val ENCRYPTED_RECORD = "encrypted_record"
+    private const val SYSTEM_BUID_KEY = "system_buid"
     private const val KEY_ALIAS = "DroidTools.PairRecord.AES.v1"
     // Use this provider instance directly. Android may already register a
     // restricted provider named "BC"; looking it up by name can select that
@@ -82,13 +83,25 @@ internal object PairRecordStore {
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stored = prefs.getString(ENCRYPTED_RECORD, null)
-        val record = stored?.let { decryptRecord(it) }
+        val previous = stored?.let { decryptRecord(it) }
             ?.takeIf { it.deviceKeyFingerprint == fingerprint }
-            ?: createRecord(devicePublicKey, fingerprint).also {
-                check(prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(it)).commit()) {
-                    "Не удалось сохранить PairRecord в Android Keystore"
-                }
+
+        // SystemBUID identifies this host installation, so all paired devices
+        // must share it. Migrate an existing record's BUID instead of changing it.
+        val stableSystemBuid = prefs.getString(SYSTEM_BUID_KEY, null)
+            ?: previous?.systemBuid
+            ?: UUID.randomUUID().toString().uppercase()
+        check(prefs.edit().putString(SYSTEM_BUID_KEY, stableSystemBuid).commit()) {
+            "Не удалось сохранить SystemBUID"
+        }
+
+        val record = previous?.copy(systemBuid = stableSystemBuid)
+            ?: createRecord(devicePublicKey, fingerprint, stableSystemBuid)
+        if (previous == null || previous.systemBuid != stableSystemBuid) {
+            check(prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(record)).commit()) {
+                "Не удалось сохранить PairRecord в Android Keystore"
             }
+        }
 
         return Prepared(
             deviceKeyFingerprint = fingerprint,
@@ -151,7 +164,7 @@ internal object PairRecordStore {
         }
     }
 
-    private fun createRecord(devicePublicKey: PublicKey, fingerprint: String): StoredRecord {
+    private fun createRecord(devicePublicKey: PublicKey, fingerprint: String, systemBuid: String): StoredRecord {
         val generator = KeyPairGenerator.getInstance("RSA", cryptoProvider)
         generator.initialize(2048, SecureRandom())
         val rootPair = generator.generateKeyPair()
@@ -210,7 +223,7 @@ internal object PairRecordStore {
         return StoredRecord(
             deviceKeyFingerprint = fingerprint,
             hostId = UUID.randomUUID().toString().uppercase(),
-            systemBuid = UUID.randomUUID().toString().uppercase(),
+            systemBuid = systemBuid,
             rootPrivateKey = rootPair.private.encoded,
             hostPrivateKey = hostPair.private.encoded,
             rootCertificate = rootCert.encoded,
