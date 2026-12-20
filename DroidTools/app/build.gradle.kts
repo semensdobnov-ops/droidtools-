@@ -11,8 +11,8 @@ android {
         applicationId = "com.droidtools.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "0.7.9"
+        versionCode = 44
+        versionName = "0.8.0"
     }
 
     signingConfigs {
@@ -35,6 +35,12 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,7 +50,6 @@ android {
 kotlin {
     jvmToolchain(17)
 }
-
 
 dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
