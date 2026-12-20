@@ -51,6 +51,7 @@ internal object PairRecordStore {
 
     @Synchronized
     fun prepare(context: Context, devicePublicKeyBase64: String): Prepared {
+        ensureBouncyCastleProvider()
         val cleanKey = devicePublicKeyBase64.filterNot { it.isWhitespace() }
         require(cleanKey.isNotEmpty()) { "iPhone не передал DevicePublicKey" }
 
@@ -92,7 +93,9 @@ internal object PairRecordStore {
     }
 
     private fun parseRsaPublicKey(der: ByteArray): PublicKey {
-        val factory = KeyFactory.getInstance("RSA")
+        // Force Bouncy Castle: Android's platform RSA KeyFactory may route
+        // imported public-key specs to AndroidKeyStore and reject them.
+        val factory = KeyFactory.getInstance("RSA", "BC")
         try {
             return factory.generatePublic(X509EncodedKeySpec(der))
         } catch (_: Exception) {
@@ -137,8 +140,8 @@ internal object PairRecordStore {
     }
 
     private fun createRecord(devicePublicKey: PublicKey, fingerprint: String): StoredRecord {
-        if (Security.getProvider("BC") == null) Security.addProvider(BouncyCastleProvider())
-        val generator = KeyPairGenerator.getInstance("RSA")
+        ensureBouncyCastleProvider()
+        val generator = KeyPairGenerator.getInstance("RSA", "BC")
         generator.initialize(2048, SecureRandom())
         val rootPair = generator.generateKeyPair()
         val hostPair = generator.generateKeyPair()
@@ -241,6 +244,12 @@ internal object PairRecordStore {
                 .build()
         )
         return generator.generateKey()
+    }
+
+    private fun ensureBouncyCastleProvider() {
+        if (Security.getProvider("BC") == null) {
+            Security.addProvider(BouncyCastleProvider())
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =
