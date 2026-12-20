@@ -1650,11 +1650,10 @@ static int perform_lockdown_device_action(
     }
 
     const uint16_t service_source_port = 0xC351;
-    uint16_t service_peer_mux_tx = 0;
     uint32_t service_send_seq = 0;
     uint32_t service_recv_next = 0;
     int rc = mux_tcp_connect(
-        handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_tx,
         service_source_port, (uint16_t)service_port,
         next_mux_packet_id, &service_send_seq, &service_recv_next);
     if (rc != 0) {
@@ -1674,7 +1673,7 @@ static int perform_lockdown_device_action(
         struct lockdown_tls_session service_tls;
         rc = lockdown_tls_enable(
             &service_tls, handle, endpoint_in, endpoint_out,
-            &service_peer_mux_tx, service_source_port, (uint16_t)service_port,
+            peer_mux_tx, service_source_port, (uint16_t)service_port,
             &service_send_seq, &service_recv_next,
             *next_mux_packet_id, tls_credentials_path);
         if (rc == 0) {
@@ -1704,7 +1703,7 @@ static int perform_lockdown_device_action(
     }
 
     rc = lockdown_exchange_xml(
-        handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_tx,
         service_source_port, (uint16_t)service_port,
         &service_send_seq, &service_recv_next,
         *next_mux_packet_id, action_request, response, sizeof(response));
@@ -2255,6 +2254,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 }
                 lockdown_tls_session_free(&lockdown_tls);
             } else {
+                next_action_mux_packet_id = (uint16_t)(next_action_mux_packet_id + 2U);
                 action_rc = perform_lockdown_device_action(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx,
                     source_port, lockdown_port, &send_seq, &recv_next,
