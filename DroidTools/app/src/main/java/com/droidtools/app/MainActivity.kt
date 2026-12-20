@@ -1,6 +1,7 @@
 package com.droidtools.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -383,6 +384,40 @@ class MainActivity : Activity() {
             setOnClickListener { checkAppleMuxInterface() }
         }
         page.addView(probeButton, spacedButtonParams())
+
+        val powerHeading = sectionTitle("Питание и режимы", "DEVICE CONTROL")
+        page.addView(powerHeading)
+        page.addView(actionButton("Перезагрузить устройство", false).apply {
+            setOnClickListener {
+                confirmDeviceAction(
+                    "Перезагрузить устройство?",
+                    "iPhone или iPad будет перезапущен. USB-соединение временно прервётся.",
+                    "restart"
+                )
+            }
+        }, spacedButtonParams())
+        page.addView(actionButton("Выключить устройство", false).apply {
+            setOnClickListener {
+                confirmDeviceAction(
+                    "Выключить устройство?",
+                    "iPhone или iPad полностью выключится. Для включения нажми боковую или верхнюю кнопку.",
+                    "shutdown"
+                )
+            }
+        }, spacedButtonParams())
+        page.addView(actionButton("Перевести в Recovery", false).apply {
+            setOnClickListener {
+                confirmDeviceAction(
+                    "Перевести в режим восстановления?",
+                    "Устройство перезапустится в Recovery. Это действие не стирает данные само по себе.",
+                    "recovery"
+                )
+            }
+        }, spacedButtonParams())
+        page.addView(actionButton("Перевести в DFU", false).apply {
+            setOnClickListener { showDfuInstructions() }
+        }, spacedButtonParams())
+
         page.addView(actionButton("Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
             text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nПроверка usbmux VERSION. TCP-over-USB и Lockdown — следующие этапы."
@@ -541,8 +576,26 @@ class MainActivity : Activity() {
             }
             return
         }
+        currentAppleDevice = apple
+        if (apple.productId == 0x1227) {
+            setProbeEnabled(false)
+            status.text = "Устройство Apple в режиме DFU"
+            deviceTitle.text = "Устройство Apple · DFU"
+            deviceSubtitle.text = "Обнаружен USB DFU-интерфейс"
+            deviceSummary.text = "Режим: DFU\nUSB VID: 05AC\nUSB PID: 1227\nДанные через Lockdown в этом режиме недоступны."
+            deviceInfo.text = "DFU обнаружен. Для выхода из DFU используй принудительную перезагрузку кнопками устройства."
+            return
+        }
+        if (apple.productId in 0x1280..0x128F) {
+            setProbeEnabled(false)
+            status.text = "Устройство Apple в Recovery"
+            deviceTitle.text = "Устройство Apple · Recovery"
+            deviceSubtitle.text = "Обнаружен режим восстановления"
+            deviceSummary.text = "Режим: Recovery\nUSB VID: 05AC\nUSB PID: " + apple.productId.toString(16).uppercase()
+            deviceInfo.text = "Устройство находится в режиме восстановления. Для выхода используй перезагрузку устройства."
+            return
+        }
         if (usbManager.hasPermission(apple)) {
-            currentAppleDevice = apple
             setProbeEnabled(true)
             showAppleDevice(apple, "Устройство Apple обнаружено · запускаю USB-проверку…")
             checkAppleMuxInterface()
@@ -748,8 +801,12 @@ class MainActivity : Activity() {
     private fun runNativeUsbMuxProbe(
         device: UsbDevice,
         pairRecordXml: String? = null,
-        tlsCredentialsPem: String? = null
+        tlsCredentialsPem: String? = null,
+        action: String? = null
     ): String {
+        require(action == null || action in setOf("prepare", "restart", "shutdown", "recovery")) {
+            "Недопустимая команда управления устройством"
+        }
         val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
             ?: throw IllegalStateException("Не удалось определить USB bus/device из ${device.deviceName}")
         val bus = match.groupValues[1].toIntOrNull()
@@ -798,14 +855,19 @@ class MainActivity : Activity() {
         val tlsCopyCommand = tlsCredentialsFile?.let {
             "cp '${it.absolutePath}' '$rootDir/lockdown-tls-credentials.pem' && chmod 600 '$rootDir/lockdown-tls-credentials.pem' && "
         } ?: ""
-        val pairArgument = if (pairRecordFile != null) " '$rootDir/pair-record-request.xml'" else ""
-        val tlsArgument = if (tlsCredentialsFile != null) " '$rootDir/lockdown-tls-credentials.pem'" else ""
+        val pairPathArgument = if (pairRecordFile != null) "$rootDir/pair-record-request.xml" else "-"
+        val tlsPathArgument = if (tlsCredentialsFile != null) "$rootDir/lockdown-tls-credentials.pem" else "-"
+        val pairArgument = if (action != null || tlsCredentialsFile != null) " '$pairPathArgument'"
+            else if (pairRecordFile != null) " '$pairPathArgument'" else ""
+        val tlsArgument = if (action != null) " '$tlsPathArgument'"
+            else if (tlsCredentialsFile != null) " '$tlsPathArgument'" else ""
+        val actionArgument = action?.let { " '$it'" } ?: ""
         val command = "mkdir -p '$rootDir' && " +
             "cp '$binPath' '$rootDir/droidmux_probe' && " +
             "cp '$dir/libusb1.0.so' '$rootDir/libusb1.0.so' && " +
             pairCopyCommand + tlsCopyCommand +
             "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
-            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument$tlsArgument; " +
+            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument$tlsArgument$actionArgument; " +
             "probe_exit=\$?; rm -f '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem'; exit \$probe_exit"
         val process = try {
             ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
@@ -819,7 +881,7 @@ class MainActivity : Activity() {
             isDaemon = true
             start()
         }
-        val timeoutSeconds = if (pairRecordFile != null) 150L else 30L
+        val timeoutSeconds = if (pairRecordFile != null || (action != null && action != "prepare")) 150L else 30L
         try {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -849,6 +911,103 @@ class MainActivity : Activity() {
             }
             pairRecordFile?.delete()
             tlsCredentialsFile?.delete()
+        }
+    }
+
+
+    private fun confirmDeviceAction(title: String, message: String, action: String) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Продолжить") { _, _ -> performDeviceAction(action) }
+            .show()
+    }
+
+    private fun showDfuInstructions() {
+        AlertDialog.Builder(this)
+            .setTitle("Вход в DFU")
+            .setMessage(
+                "DFU — аппаратный режим загрузчика. Переход выполняется кнопками, а не обычной USB-командой. Подключи кабель к Samsung и оставь экран устройства чёрным.\n\n" +
+                "iPhone SE 2020:\n" +
+                "1. Быстро нажми и отпусти «Громкость +».\n" +
+                "2. Быстро нажми и отпусти «Громкость −».\n" +
+                "3. Удерживай боковую кнопку до чёрного экрана.\n" +
+                "4. Не отпуская боковую, зажми «Громкость −» на 5 секунд.\n" +
+                "5. Отпусти боковую кнопку, но продолжай держать «Громкость −» ещё около 10 секунд.\n\n" +
+                "iPad 10-го поколения:\n" +
+                "1. Быстро нажми и отпусти верхнюю кнопку громкости.\n" +
+                "2. Быстро нажми и отпусти нижнюю кнопку громкости.\n" +
+                "3. Удерживай верхнюю кнопку до чёрного экрана.\n" +
+                "4. Не отпуская верхнюю, зажми «Громкость −» на 5 секунд.\n" +
+                "5. Отпусти верхнюю кнопку, продолжая держать «Громкость −» ещё около 10 секунд.\n\n" +
+                "Если появился логотип Apple — последовательность не сработала, повтори. В DFU экран остаётся чёрным. DroidTools распознает подключение по USB."
+            )
+            .setPositiveButton("Понятно", null)
+            .show()
+    }
+
+    private fun performDeviceAction(action: String) {
+        val device = currentAppleDevice
+        if (device == null || !usbManager.hasPermission(device)) {
+            status.text = "Сначала подключи устройство Apple и разреши USB-доступ"
+            scanUsb()
+            return
+        }
+        if (device.productId == 0x1227 || device.productId in 0x1280..0x128F) {
+            status.text = "Устройство уже находится в специальном режиме"
+            deviceInfo.text = "Текущий USB PID: 0x" + device.productId.toString(16).uppercase() +
+                ". Для выхода используй физические кнопки устройства."
+            return
+        }
+
+        val actionName = when (action) {
+            "restart" -> "перезагрузку"
+            "shutdown" -> "выключение"
+            "recovery" -> "переход в Recovery"
+            else -> "команду"
+        }
+        status.text = "Подготавливаю " + actionName + "…"
+        deviceInfo.text = "Проверяю USBMux, читаю ключ устройства и проверяю сохранённое сопряжение."
+        setProbeEnabled(false)
+
+        ioExecutor.execute {
+            val result = try {
+                val prepareOutput = runNativeUsbMuxProbe(device, action = "prepare")
+                val devicePublicKey = Regex("(?m)^LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=([A-Za-z0-9+/=]+)$")
+                    .find(prepareOutput)?.groupValues?.get(1)
+                    ?: throw IllegalStateException("Устройство не передало DevicePublicKey. Команда не отправлена.\n" + prepareOutput)
+                val prepared = PairRecordStore.prepare(this, devicePublicKey)
+                val actionOutput = runNativeUsbMuxProbe(
+                    device,
+                    prepared.pairRecordXml,
+                    prepared.tlsCredentialsPem,
+                    action
+                )
+                "Подготовка:\n" + prepareOutput + "\n\nКоманда:\n" + actionOutput
+            } catch (e: Exception) {
+                "DEVICE_ACTION_EXCEPTION " + e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
+            }
+            runOnUiThread {
+                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                    deviceInfo.text = result
+                    when {
+                        result.contains("DEVICE_ACTION_SUCCESS action=" + action) -> {
+                            status.text = when (action) {
+                                "restart" -> "Команда перезагрузки принята"
+                                "shutdown" -> "Команда выключения принята"
+                                "recovery" -> "Команда перехода в Recovery принята"
+                                else -> "Команда выполнена"
+                            }
+                        }
+                        result.contains("LOCKDOWN_PAIR_WAITING_FOR_USER") -> {
+                            status.text = "Ожидается подтверждение на устройстве Apple"
+                        }
+                        else -> status.text = "Не удалось выполнить команду устройства"
+                    }
+                    setProbeEnabled(true)
+                }
+            }
         }
     }
 
