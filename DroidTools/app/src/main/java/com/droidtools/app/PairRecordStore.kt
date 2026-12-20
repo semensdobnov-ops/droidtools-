@@ -160,7 +160,7 @@ internal object PairRecordStore {
                     .toByteArray(Charsets.US_ASCII)
             }
             fun data(name: String, value: ByteArray) =
-                "<key>$name</key><data>\${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
+                "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
             return "<dict>" +
                 data("DeviceCertificate", pem(deviceCertificate, "CERTIFICATE")) +
                 data("HostCertificate", pem(hostCertificate, "CERTIFICATE")) +
