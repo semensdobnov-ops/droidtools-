@@ -844,9 +844,17 @@ class MainActivity : Activity() {
 
 
     private fun renderDeviceSummary(result: String) {
-        fun value(key: String): String? =
-            Regex("(?m)^LOCKDOWN_GETVALUE key=" + Regex.escape(key) + " value=(.*)$")
-                .find(result)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        // Normalize both real and escaped line breaks emitted by native diagnostics.
+        val normalized = result
+            .replace("\\r\\n", "\n")
+            .replace("\\n", "\n")
+            .replace('\r', '\n')
+
+        fun value(key: String): String? {
+            val pattern = "(?m)^LOCKDOWN_GETVALUE key=" + Regex.escape(key) + " value=([^\\r\\n]*)$"
+            return Regex(pattern).find(normalized)?.groupValues?.get(1)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        }
 
         val productType = value("ProductType")
         val model = when (productType) {
@@ -858,11 +866,24 @@ class MainActivity : Activity() {
             "iPhone13,2" -> "iPhone 12"
             "iPhone13,3" -> "iPhone 12 Pro"
             "iPhone13,4" -> "iPhone 12 Pro Max"
-            else -> productType ?: "Не определена"
+            "iPhone14,4" -> "iPhone 13 mini"
+            "iPhone14,5" -> "iPhone 13"
+            "iPhone14,2" -> "iPhone 13 Pro"
+            "iPhone14,3" -> "iPhone 13 Pro Max"
+            "iPhone14,6" -> "iPhone SE (3-го поколения)"
+            "iPhone14,7" -> "iPhone 14"
+            "iPhone14,8" -> "iPhone 14 Plus"
+            "iPhone15,2" -> "iPhone 14 Pro"
+            "iPhone15,3" -> "iPhone 14 Pro Max"
+            "iPhone15,4" -> "iPhone 15"
+            "iPhone15,5" -> "iPhone 15 Plus"
+            "iPhone16,1" -> "iPhone 15 Pro"
+            "iPhone16,2" -> "iPhone 15 Pro Max"
+            else -> productType ?: "Модель не получена"
         }
         val name = value("DeviceName") ?: "Не получено"
         val version = value("ProductVersion") ?: "Не получена"
-        val serial = value("SerialNumber") ?: "Недоступен до pairing"
+        val serial = value("SerialNumber") ?: "Недоступен в текущей сессии"
         val imei = value("InternationalMobileEquipmentIdentity") ?: "Не получен"
         val battery = value("BatteryCurrentCapacity")?.let { "$it%" } ?: "Не предоставлено Lockdown"
         val charging = value("BatteryIsCharging")?.let {
@@ -872,24 +893,29 @@ class MainActivity : Activity() {
         val color = value("DeviceColor") ?: value("DeviceEnclosureColor") ?: "Не предоставлен Lockdown"
         val fmi = value("FMMEnabled")?.let {
             if (it.equals("true", true)) "Включено" else "Выключено"
-        } ?: "Не проверено (нет ответа Lockdown)"
+        } ?: "Не проверено — требуется доступ к защищённым данным"
         val activation = value("ActivationState") ?: "Не предоставлено Lockdown"
 
         deviceTitle.text = model
-        deviceSubtitle.text = listOfNotNull(name.takeIf { it != "Не получено" }, version.takeIf { it != "Не получена" }?.let { "iOS $it" }).joinToString(" · ").ifBlank { "iPhone обнаружен · сведения ограничены текущей сессией" }
-        deviceSummary.text = "Модель: $model" +
-            (if (productType != null) " ($productType)" else "") +
-            "\\nВерсия iOS: $version" +
-            "\\nИмя устройства: $name" +
-            "\\nСерийный номер: $serial" +
-            "\\nIMEI: $imei" +
-            "\\nАккумулятор: $battery" +
-            "\\nЗарядка: $charging" +
-            "\\nСостояние АКБ: $batteryHealth" +
-            "\\nЦвет: $color" +
-            "\\nАктивация: $activation" +
-            "\\nFMI / Activation Lock: $fmi" +
-            "\\n\\nПримечание: «не получено» означает, что текущая Lockdown-сессия не предоставила это поле. Это не означает, что функция или блокировка отсутствует."
+        deviceSubtitle.text = listOfNotNull(
+            name.takeIf { it != "Не получено" },
+            version.takeIf { it != "Не получена" }?.let { "iOS $it" }
+        ).joinToString(" · ").ifBlank { "iPhone обнаружен · часть сведений ограничена" }
+        deviceSummary.text = buildString {
+            append("Модель: ").append(model)
+            if (productType != null) append(" (").append(productType).append(')')
+            append("\nВерсия iOS: ").append(version)
+            append("\nИмя устройства: ").append(name)
+            append("\nСерийный номер: ").append(serial)
+            append("\nIMEI: ").append(imei)
+            append("\nАккумулятор: ").append(battery)
+            append("\nЗарядка: ").append(charging)
+            append("\nСостояние АКБ: ").append(batteryHealth)
+            append("\nЦвет: ").append(color)
+            append("\nАктивация: ").append(activation)
+            append("\nFMI / Activation Lock: ").append(fmi)
+            append("\n\n«Не получено» означает, что поле не вернулось в текущей Lockdown-сессии; это не подтверждает отсутствие блокировки.")
+        }
     }
 
     private fun checkRootDiagnostics() {
