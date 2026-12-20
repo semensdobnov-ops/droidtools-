@@ -586,7 +586,7 @@ class MainActivity : Activity() {
             deviceInfo.text = "DFU обнаружен. Для выхода из DFU используй принудительную перезагрузку кнопками устройства."
             return
         }
-        if (apple.productId in 0x1280..0x128F) {
+        if (apple.productId in setOf(0x1280, 0x1281, 0x1282, 0x1283)) {
             setProbeEnabled(false)
             status.text = "Устройство Apple в Recovery"
             deviceTitle.text = "Устройство Apple · Recovery"
@@ -954,7 +954,7 @@ class MainActivity : Activity() {
             scanUsb()
             return
         }
-        if (device.productId == 0x1227 || device.productId in 0x1280..0x128F) {
+        if (device.productId == 0x1227 || device.productId in setOf(0x1280, 0x1281, 0x1282, 0x1283)) {
             status.text = "Устройство уже находится в специальном режиме"
             deviceInfo.text = "Текущий USB PID: 0x" + device.productId.toString(16).uppercase() +
                 ". Для выхода используй физические кнопки устройства."
