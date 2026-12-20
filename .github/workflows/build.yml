@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.9.4-Signed-APK
+          name: DroidTools-0.9.5-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.4
-          name: DroidTools 0.9.4
-          body: "DroidTools 0.9.4. Introduces a proper initial usbmux state transition that skips pre-version MUX_PROTO_CONTROL frames and waits for protocol 0 VERSION, logs real newline-delimited diagnostics, and includes a complete Lockdown PairRecord (DeviceCertificate, HostCertificate, HostPrivateKey, HostID, RootCertificate, RootPrivateKey, SystemBUID). Private keys remain encrypted at rest in Android Keystore and temporary transport copies are deleted. Pair/ValidatePair, StartSession, TLS and device-field retrieval still require real-device validation. Signed with the persistent DroidTools signing key."
+          tag_name: v0.9.5
+          name: DroidTools 0.9.5
+          body: "DroidTools 0.9.5. Fixes usbmux v2 receive-sequence tracking: every incoming MUX frame, including protocol 1 CONTROL notifications, updates the host RX acknowledgement before subsequent Lockdown TCP requests. Adds detailed control-frame type/sequence logging and prevents sending Pair after ValidatePair suffers a transport timeout. Keeps the complete encrypted-at-rest PairRecord. Pair/ValidatePair, StartSession, TLS and protected device-info retrieval still require real-device validation. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
