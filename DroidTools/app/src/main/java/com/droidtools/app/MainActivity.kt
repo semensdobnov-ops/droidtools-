@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var deviceSummary: TextView
     private lateinit var deviceTitle: TextView
     private lateinit var deviceSubtitle: TextView
+    private lateinit var heroDeviceLabel: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
     private var logExpanded = false
@@ -210,7 +211,7 @@ class MainActivity : Activity() {
             setTextColor(ink)
         })
         page.addView(TextView(this).apply {
-            text = "Подключение и диагностика iPhone"
+            text = "Подключение и диагностика iPhone и iPad"
             textSize = 14f
             setTextColor(muted)
             setPadding(0, dp(5), 0, dp(19))
@@ -241,13 +242,14 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(213, 221, 255))
         })
-        heroText.addView(TextView(this).apply {
-            text = "iPhone"
+        heroDeviceLabel = TextView(this).apply {
+            text = "iPhone / iPad"
             textSize = 25f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(0, dp(2), 0, 0)
-        })
+        }
+        heroText.addView(heroDeviceLabel)
         heroTop.addView(heroText)
         hero.addView(heroTop)
         hero.addView(View(this).apply { setBackgroundColor(Color.argb(55, 255, 255, 255)) },
@@ -971,37 +973,10 @@ class MainActivity : Activity() {
         }
 
         val productType = value("ProductType")
-        val model = when (productType) {
-            "iPhone12,8" -> "iPhone SE (2-го поколения)"
-            "iPhone12,1" -> "iPhone 11"
-            "iPhone12,3" -> "iPhone 11 Pro"
-            "iPhone12,5" -> "iPhone 11 Pro Max"
-            "iPhone13,1" -> "iPhone 12 mini"
-            "iPhone13,2" -> "iPhone 12"
-            "iPhone13,3" -> "iPhone 12 Pro"
-            "iPhone13,4" -> "iPhone 12 Pro Max"
-            "iPhone14,4" -> "iPhone 13 mini"
-            "iPhone14,5" -> "iPhone 13"
-            "iPhone14,2" -> "iPhone 13 Pro"
-            "iPhone14,3" -> "iPhone 13 Pro Max"
-            "iPhone14,6" -> "iPhone SE (3-го поколения)"
-            "iPhone14,7" -> "iPhone 14"
-            "iPhone14,8" -> "iPhone 14 Plus"
-            "iPhone15,2" -> "iPhone 14 Pro"
-            "iPhone15,3" -> "iPhone 14 Pro Max"
-            "iPhone15,4" -> "iPhone 15"
-            "iPhone15,5" -> "iPhone 15 Plus"
-            "iPhone16,1" -> "iPhone 15 Pro"
-            "iPhone16,2" -> "iPhone 15 Pro Max"
-            "iPad13,18" -> "iPad (10-го поколения, Wi-Fi)"
-            "iPad13,19" -> "iPad (10-го поколения, Wi-Fi + Cellular)"
-            else -> productType ?: "Модель не получена"
-        }
-        val appleModelNumber = when (productType) {
-            "iPad13,18" -> "A2696"
-            "iPad13,19" -> "A2757 / A2777 / A3162 (регион зависит от варианта)"
-            else -> null
-        }
+        val model = AppleModelDatabase.marketingName(productType)
+            ?: productType
+            ?: "Модель не получена"
+        val appleModelNumber = AppleModelDatabase.regulatoryModelNumbers(productType)
 
         val name = shown("DeviceName")
         val version = shown("ProductVersion")
@@ -1014,21 +989,51 @@ class MainActivity : Activity() {
         val charging = value("BatteryIsCharging")
             ?: value("IsCharging", "com.apple.mobile.battery")
         val batteryHealth = value("BatteryHealth")
+            ?: value("MaximumCapacityPercent")
             ?: value("BatteryHealth", "com.apple.mobile.battery")
+            ?: value("MaximumCapacityPercent", "com.apple.mobile.battery")
+        val batteryCycles = value("CycleCount")
+            ?: value("BatteryCycleCount")
+            ?: value("CycleCount", "com.apple.mobile.battery")
+        val batteryDesignCapacity = value("DesignCapacity")
+            ?: value("NominalChargeCapacity")
+            ?: value("DesignCapacity", "com.apple.mobile.battery")
+        val batteryMaximumCapacity = value("MaximumCapacity")
+            ?: value("AppleRawMaxCapacity")
+            ?: value("MaximumCapacity", "com.apple.mobile.battery")
         val frontColour = colour(value("DeviceColor"), "передняя сторона")
         val enclosureColour = colour(value("DeviceEnclosureColor"), "корпус")
         val enclosureRgb = rgbColour(value("DeviceEnclosureRGBColor"))
         val frontRgb = rgbColour(value("DeviceRGBColor"))
-        val fmi = value("FMMEnabled")?.let {
-            if (it.equals("true", true)) "Включено" else "Выключено"
-        } ?: "Не проверено — требуется доступ к защищённым данным"
-        val activation = shown("ActivationState", "Не предоставлено Lockdown")
-        val passwordProtected = value("PasswordProtected")?.let {
-            if (it.equals("true", true)) "Да" else "Нет"
-        } ?: "Не получено"
+        fun yesNo(raw: String?, unknown: String = "Не получено"): String =
+            when (raw?.trim()?.lowercase()) {
+                "true", "1", "yes" -> "Да"
+                "false", "0", "no" -> "Нет"
+                else -> raw?.takeIf { it.isNotBlank() } ?: unknown
+            }
+        val fmiRaw = value("FMMEnabled")
+        val fmi = when (fmiRaw?.trim()?.lowercase()) {
+            "true", "1", "yes" -> "Включено"
+            "false", "0", "no" -> "Выключено"
+            else -> "Не проверено — iOS не предоставила достоверное значение"
+        }
+        val activationRaw = value("ActivationState")
+        val activation = when (activationRaw?.lowercase()) {
+            "activated" -> "Активировано"
+            "unactivated" -> "Не активировано"
+            else -> activationRaw ?: "Не предоставлено Lockdown"
+        }
+        val chargingLabel = yesNo(charging)
+        val passwordProtected = yesNo(value("PasswordProtected"))
         val totalStorage = value("TotalDataCapacity", "com.apple.disk_usage")
         val freeStorage = value("TotalDataAvailable", "com.apple.disk_usage")
 
+        heroDeviceLabel.text = when {
+            productType?.startsWith("iPad") == true -> "iPad"
+            productType?.startsWith("iPhone") == true -> "iPhone"
+            productType?.startsWith("iPod") == true -> "iPod touch"
+            else -> "Apple device"
+        }
         deviceTitle.text = model
         deviceSubtitle.text = listOfNotNull(
             name.takeIf { it != "Не получено" },
@@ -1045,8 +1050,9 @@ class MainActivity : Activity() {
             append("\nКласс устройства: ").append(shown("DeviceClass"))
             append("\nАппаратная модель: ").append(shown("HardwareModel"))
             append("\nАппаратная платформа: ").append(shown("HardwarePlatform"))
-            append("\nНомер модели Apple: ").append(appleModelNumber ?: shown("ModelNumber"))
-            append("\nВнутренний ProductType: ").append(productType ?: "Не получен")
+            append("\nНомер модели корпуса (Axxxx): ").append(appleModelNumber ?: "Не определён по ProductType")
+            append("\nАртикул / номер из Lockdown (ModelNumber): ").append(shown("ModelNumber"))
+            append("\nВнутренний идентификатор Apple: ").append(productType ?: "Не получен")
             append("\nРегиональная версия: ").append(shown("RegionInfo"))
             append("\nАрхитектура CPU: ").append(shown("CPUArchitecture"))
             append("\nBoard ID: ").append(shown("BoardId"))
@@ -1072,12 +1078,11 @@ class MainActivity : Activity() {
             append("\nПолитика цветового профиля: ").append(shown("DeviceColorMapPolicy"))
             append("\n\nАККУМУЛЯТОР")
             append("\nЗаряд: ").append(battery?.let { "$it%" } ?: "Не предоставлен")
-            append("\nЗаряжается: ").append(charging ?: "Не предоставлено")
-            append("\nСостояние АКБ: ").append(batteryHealth ?: "Не предоставлено")
-            append("\nКоличество циклов: ").append(shown("CycleCount"))
-            append("\nМаксимальная ёмкость: ").append(shown("MaximumCapacityPercent"))
-            append("\nРасчётная ёмкость: ").append(shown("DesignCapacity"))
-            append("\nТекущая максимальная ёмкость: ").append(shown("MaximumCapacity"))
+            append("\nЗаряжается: ").append(chargingLabel)
+            append("\nСостояние / максимальная ёмкость АКБ: ").append(batteryHealth ?: "Не предоставлено")
+            append("\nКоличество циклов: ").append(batteryCycles ?: "Не предоставлено")
+            append("\nРасчётная ёмкость: ").append(batteryDesignCapacity ?: "Не предоставлено")
+            append("\nМаксимальная ёмкость (сырое значение): ").append(batteryMaximumCapacity ?: "Не предоставлено")
             append("\n\nСЕТЬ И МОДЕМ")
             append("\nВерсия модема: ").append(shown("BasebandVersion"))
             append("\nСерийный номер модема: ").append(shown("BasebandSerialNumber"))
