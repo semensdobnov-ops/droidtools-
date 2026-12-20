@@ -2259,29 +2259,19 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             return -31;
         }
         uint16_t next_action_mux_packet_id = 7;
+        int session_ssl_required = 0;
         int pair_rc = lockdown_pair_with_record(
             handle, endpoint_in, endpoint_out, &peer_mux_tx,
             source_port, lockdown_port, &send_seq, &recv_next,
-            &next_action_mux_packet_id, action_pair_record
+            &next_action_mux_packet_id, action_pair_record, &session_ssl_required
         );
         fprintf(stdout, "DEVICE_ACTION_PAIR_VALIDATION_RESULT=%d\n", pair_rc);
+        fprintf(stdout,
+                "DEVICE_ACTION_LOCKDOWN_SESSION_RESULT rc=%d ssl_required=%d\n",
+                pair_rc, session_ssl_required);
         int action_rc = pair_rc;
         if (pair_rc == 0) {
-            int session_ssl_required = 0;
-            int session_rc = lockdown_start_session(
-                handle, endpoint_in, endpoint_out, &peer_mux_tx,
-                source_port, lockdown_port, &send_seq, &recv_next,
-                next_action_mux_packet_id, action_pair_record, &session_ssl_required
-            );
-            fprintf(stdout,
-                    "DEVICE_ACTION_LOCKDOWN_SESSION_RESULT rc=%d ssl_required=%d\n",
-                    session_rc, session_ssl_required);
-            if (session_rc != 0) {
-                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=lockdown_start_session code=%d\n",
-                        device_action, session_rc);
-                action_rc = session_rc;
-            } else if (session_ssl_required) {
-                next_action_mux_packet_id = (uint16_t)(next_action_mux_packet_id + 2U);
+            if (session_ssl_required) {
                 struct lockdown_tls_session lockdown_tls;
                 int tls_rc = lockdown_tls_enable(
                     &lockdown_tls, handle, endpoint_in, endpoint_out,
@@ -2304,7 +2294,6 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 }
                 lockdown_tls_session_free(&lockdown_tls);
             } else {
-                next_action_mux_packet_id = (uint16_t)(next_action_mux_packet_id + 2U);
                 action_rc = perform_lockdown_device_action(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx,
                     source_port, lockdown_port, &send_seq, &recv_next,
@@ -2313,7 +2302,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 );
             }
         } else {
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=pairing code=%d\n",
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=lockdown_authentication code=%d\n",
                     device_action, pair_rc);
         }
         free(action_pair_record);
@@ -2391,107 +2380,69 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             fprintf(stdout, "LOCKDOWN_PAIR_RECORD_FILE_INVALID\n");
         } else {
             uint16_t pair_first_packet_id = next_packet_id;
+            int session_ssl_required = 0;
             int pair_rc = lockdown_pair_with_record(
                 handle, endpoint_in, endpoint_out, &peer_mux_tx,
                 source_port, lockdown_port, &send_seq, &recv_next,
-                &next_packet_id, pair_record_dict
+                &next_packet_id, pair_record_dict, &session_ssl_required
             );
             fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u next_tx=%u\n",
                     pair_first_packet_id, next_packet_id);
             fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=%d\n", pair_rc);
 
-            /* If the user accepted the trust prompt and Pair succeeded, run
-               another information sweep on the now-paired Lockdown connection.
-               This may expose values that were hidden during the first scan. */
-            if (pair_rc == 0) {
+            if (pair_rc == 0 && session_ssl_required) {
+                struct lockdown_tls_session tls_session;
+                int tls_rc = lockdown_tls_enable(
+                    &tls_session, handle, endpoint_in, endpoint_out,
+                    &peer_mux_tx, source_port, lockdown_port,
+                    &send_seq, &recv_next, next_packet_id, tls_credentials_path
+                );
+                if (tls_rc == 0) {
+                    int tls_all_rc = lockdown_tls_get_dictionary_values(&tls_session.ssl, NULL);
+                    int tls_battery_rc = lockdown_tls_get_dictionary_values(
+                        &tls_session.ssl, "com.apple.mobile.battery"
+                    );
+                    int tls_storage_rc = lockdown_tls_get_dictionary_values(
+                        &tls_session.ssl, "com.apple.disk_usage"
+                    );
+                    fprintf(stdout,
+                            "LOCKDOWN_TLS_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
+                            tls_all_rc, tls_battery_rc, tls_storage_rc);
+                    int tls_probe_success = lockdown_tls_probe_known_values(&tls_session.ssl);
+                    fprintf(stdout,
+                            "LOCKDOWN_TLS_PROBE_COMPLETE success=%d total=45\n",
+                            tls_probe_success);
+                    next_packet_id = tls_session.transport.next_mux_packet_id;
+                    (void)mbedtls_ssl_close_notify(&tls_session.ssl);
+                } else {
+                    fprintf(stdout,
+                            "LOCKDOWN_TLS_SESSION_INFO_SKIPPED reason=TLS_HANDSHAKE_FAILED code=%d\n",
+                            tls_rc);
+                }
+                lockdown_tls_session_free(&tls_session);
+            } else if (pair_rc == 0) {
                 next_packet_id = lockdown_probe_known_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx,
                     source_port, lockdown_port, &send_seq, &recv_next,
                     next_packet_id
                 );
-                int post_pair_all_rc = lockdown_get_dictionary_values(
+                int session_all_rc = lockdown_get_dictionary_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
                     &send_seq, &recv_next, next_packet_id, NULL
                 );
                 next_packet_id += 2;
-                int post_pair_battery_rc = lockdown_get_dictionary_values(
+                int session_battery_rc = lockdown_get_dictionary_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
                     &send_seq, &recv_next, next_packet_id, "com.apple.mobile.battery"
                 );
                 next_packet_id += 2;
-                int post_pair_storage_rc = lockdown_get_dictionary_values(
+                int session_storage_rc = lockdown_get_dictionary_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
                     &send_seq, &recv_next, next_packet_id, "com.apple.disk_usage"
                 );
                 fprintf(stdout,
-                        "LOCKDOWN_POST_PAIR_INFO_RESULT all=%d battery=%d storage=%d\n",
-                        post_pair_all_rc, post_pair_battery_rc, post_pair_storage_rc);
-
-                next_packet_id += 2;
-                int session_ssl_required = 0;
-                int session_rc = lockdown_start_session(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
-                    source_port, lockdown_port, &send_seq, &recv_next,
-                    next_packet_id, pair_record_dict, &session_ssl_required
-                );
-                fprintf(stdout,
-                        "LOCKDOWN_START_SESSION_RESULT rc=%d ssl_required=%d\n",
-                        session_rc, session_ssl_required);
-                if (session_rc == 0 && !session_ssl_required) {
-                    next_packet_id += 2;
-                    int session_all_rc = lockdown_get_dictionary_values(
-                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
-                        &send_seq, &recv_next, next_packet_id, NULL
-                    );
-                    next_packet_id += 2;
-                    int session_battery_rc = lockdown_get_dictionary_values(
-                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
-                        &send_seq, &recv_next, next_packet_id, "com.apple.mobile.battery"
-                    );
-                    next_packet_id += 2;
-                    int session_storage_rc = lockdown_get_dictionary_values(
-                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
-                        &send_seq, &recv_next, next_packet_id, "com.apple.disk_usage"
-                    );
-                    fprintf(stdout,
-                            "LOCKDOWN_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
-                            session_all_rc, session_battery_rc, session_storage_rc);
-                    next_packet_id = lockdown_probe_known_values(
-                        handle, endpoint_in, endpoint_out, &peer_mux_tx,
-                        source_port, lockdown_port, &send_seq, &recv_next,
-                        (uint16_t)(next_packet_id + 2)
-                    );
-                } else if (session_rc == 0 && session_ssl_required) {
-                    struct lockdown_tls_session tls_session;
-                    int tls_rc = lockdown_tls_enable(
-                        &tls_session, handle, endpoint_in, endpoint_out,
-                        &peer_mux_tx, source_port, lockdown_port,
-                        &send_seq, &recv_next,
-                        (uint16_t)(next_packet_id + 2), tls_credentials_path
-                    );
-                    if (tls_rc == 0) {
-                        int tls_all_rc = lockdown_tls_get_dictionary_values(&tls_session.ssl, NULL);
-                        int tls_battery_rc = lockdown_tls_get_dictionary_values(
-                            &tls_session.ssl, "com.apple.mobile.battery"
-                        );
-                        int tls_storage_rc = lockdown_tls_get_dictionary_values(
-                            &tls_session.ssl, "com.apple.disk_usage"
-                        );
-                        fprintf(stdout,
-                                "LOCKDOWN_TLS_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
-                                tls_all_rc, tls_battery_rc, tls_storage_rc);
-                        int tls_probe_success = lockdown_tls_probe_known_values(&tls_session.ssl);
-                        fprintf(stdout,
-                                "LOCKDOWN_TLS_PROBE_COMPLETE success=%d total=45\n",
-                                tls_probe_success);
-                        (void)mbedtls_ssl_close_notify(&tls_session.ssl);
-                    } else {
-                        fprintf(stdout,
-                                "LOCKDOWN_TLS_SESSION_INFO_SKIPPED reason=TLS_HANDSHAKE_FAILED code=%d\n",
-                                tls_rc);
-                    }
-                    lockdown_tls_session_free(&tls_session);
-                }
+                        "LOCKDOWN_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
+                        session_all_rc, session_battery_rc, session_storage_rc);
             }
             free(pair_record_dict);
         }
