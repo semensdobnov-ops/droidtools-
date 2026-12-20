@@ -1128,7 +1128,7 @@ class MainActivity : Activity() {
             val probeResult = Regex("LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=(\\d+) total=(\\d+)")
                 .findAll(normalized).lastOrNull()
             append("\nДополнительные индивидуальные запросы: ")
-                .append(probeResult?.let { "\${it.groupValues[1]} из \${it.groupValues[2]} получено" } ?: "не выполнялись")
+                .append(probeResult?.let { "${it.groupValues[1]} из ${it.groupValues[2]} получено" } ?: "не выполнялись")
             append("\n\n«Не получено» означает, что iOS не вернула поле в текущем сеансе; это не доказывает отсутствие функции или блокировки.")
         }
     }
