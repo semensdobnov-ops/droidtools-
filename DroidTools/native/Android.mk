@@ -6,6 +6,10 @@ MBEDTLS_BUILD := $(DROIDMUX_PATH)/mbedtls-build
 
 include $(LIBUSB_ROOT)/android/jni/libusb.mk
 
+# libusb.mk changes LOCAL_PATH; restore the helper directory before declaring
+# the prebuilt mbedTLS archives so NDK resolves them from native/mbedtls-build.
+LOCAL_PATH := $(DROIDMUX_PATH)
+
 include $(CLEAR_VARS)
 LOCAL_MODULE := mbedcrypto
 LOCAL_SRC_FILES := mbedtls-build/library/libmbedcrypto.a
