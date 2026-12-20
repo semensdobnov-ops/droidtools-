@@ -820,7 +820,7 @@ class MainActivity : Activity() {
         deviceTitle.text = "iPhone обнаружен"
         deviceSubtitle.text = "Получаю доступные характеристики через Lockdown…"
         deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
-        deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\\nЗащищённые сведения появятся после pairing и TLS."
+        deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\nЗащищённые сведения появятся после pairing и TLS."
         setProbeEnabled(false)
 
         ioExecutor.execute {
@@ -839,7 +839,7 @@ class MainActivity : Activity() {
             if (devicePublicKey != null && result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                 try {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
-                    result += "\\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
+                    result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
 
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
@@ -852,12 +852,12 @@ class MainActivity : Activity() {
                     // this phone's public key. The VERSION reader skips pre-version
                     // MUX_PROTO_CONTROL notifications before accepting VERSION.
                     val pairingResult = runNativeUsbMuxProbe(device, prepared.pairRecordXml)
-                    result += "\\nPAIRING_ATTEMPT_BEGIN\\n$pairingResult\\nPAIRING_ATTEMPT_END"
+                    result += "\nPAIRING_ATTEMPT_BEGIN\n$pairingResult\nPAIRING_ATTEMPT_END"
                 } catch (e: Exception) {
-                    result += "\\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    result += "\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                 }
             } else {
-                result += "\\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
+                result += "\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
@@ -868,20 +868,20 @@ class MainActivity : Activity() {
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
                                     status.text = "Сопряжение iPhone подтверждено"
-                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего можно получать расширенные характеристики.\\n$result"
+                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего можно получать расширенные характеристики.\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_FAILED") ||
                                     result.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> {
                                     status.text = "iPhone не завершил сопряжение"
-                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй iPhone и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\\n$result"
+                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй iPhone и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_REQUEST_SENT") -> {
                                     status.text = "Запрос Pair отправлен · проверяю ответ iPhone"
-                                    deviceInfo.text = "Запрос сопряжения отправлен. Если iPhone показывает окно доверия, подтверди его. Результат Pair/ValidatePair будет в журнале.\\n$result"
+                                    deviceInfo.text = "Запрос сопряжения отправлен. Если iPhone показывает окно доверия, подтверди его. Результат Pair/ValidatePair будет в журнале.\n$result"
                                 }
                                 else -> {
                                     status.text = "Lockdown отвечает · iPhone на связи"
-                                    deviceInfo.text = "USBMux и TCP Lockdown работают. PairRecord подготовлен; проверка Pair/ValidatePair выполнена неуспешно или не завершена. TLS и защищённые сведения — следующий этап.\\n$result"
+                                    deviceInfo.text = "USBMux и TCP Lockdown работают. PairRecord подготовлен; проверка Pair/ValidatePair выполнена неуспешно или не завершена. TLS и защищённые сведения — следующий этап.\n$result"
                                 }
                             }
                         } else if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
