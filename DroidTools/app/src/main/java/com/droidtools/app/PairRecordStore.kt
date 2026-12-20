@@ -155,20 +155,24 @@ internal object PairRecordStore {
         fun toPairRecordXml(): String {
             fun pem(value: ByteArray, label: String): ByteArray {
                 val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
-                val body = encoded.chunked(64).joinToString("\n")
-                return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
+                val body = encoded.chunked(64).joinToString("\\n")
+                return "-----BEGIN $label-----\\n$body\\n-----END $label-----\\n"
                     .toByteArray(Charsets.US_ASCII)
             }
             fun data(name: String, value: ByteArray) =
                 "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
-            // Lockdown Pair/ValidatePair must receive the certificate chain and
-            // host identifiers only. Private keys stay encrypted in Android Keystore
-            // storage and must never be serialized into the PairRecord sent to iPhone.
+
+            // Keep private keys encrypted in Android Keystore at rest. The
+            // standard Lockdown PairRecord includes both private keys alongside
+            // their certificates; the temporary plaintext transport file is
+            // removed by MainActivity as soon as the native request completes.
             return "<dict>" +
                 data("DeviceCertificate", pem(deviceCertificate, "CERTIFICATE")) +
                 data("HostCertificate", pem(hostCertificate, "CERTIFICATE")) +
+                data("HostPrivateKey", pem(hostPrivateKey, "PRIVATE KEY")) +
                 "<key>HostID</key><string>$hostId</string>" +
                 data("RootCertificate", pem(rootCertificate, "CERTIFICATE")) +
+                data("RootPrivateKey", pem(rootPrivateKey, "PRIVATE KEY")) +
                 "<key>SystemBUID</key><string>$systemBuid</string>" +
                 "</dict>"
         }
