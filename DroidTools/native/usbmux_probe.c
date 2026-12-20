@@ -1184,6 +1184,9 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             "UniqueChipID", "CPUArchitecture",
             "BasebandVersion", "BasebandSerialNumber", "WiFiAddress", "BluetoothAddress",
             "EthernetAddress", "TelephonyCapability", "ProductionSOC", "HasSiDP",
+            "CycleCount", "BatteryCycleCount", "MaximumCapacityPercent", "MaximumCapacity",
+            "DesignCapacity", "NominalChargeCapacity", "AppleRawMaxCapacity",
+            "AppleRawCurrentCapacity", "BatteryHealthMetric",
             "PasswordProtected", "UniqueDeviceID"
         };
         for (size_t i = 0; i < sizeof(fallback_keys) / sizeof(fallback_keys[0]); ++i) {
