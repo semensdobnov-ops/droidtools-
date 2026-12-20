@@ -915,10 +915,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
                                uint16_t lockdown_port, uint32_t *send_seq,
                                uint32_t *recv_next, uint16_t initial_packet_id,
                                const char *credentials_path) {
-    if (!session || !credentials_path || !*credentials_path) {
-        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CREDENTIALS_MISSING\n");
-        return -1;
-    }
+    if (!session) return -1;
     memset(session, 0, sizeof(*session));
     mbedtls_ssl_init(&session->ssl);
     mbedtls_ssl_config_init(&session->config);
@@ -926,6 +923,10 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     mbedtls_ctr_drbg_init(&session->ctr_drbg);
     mbedtls_x509_crt_init(&session->client_certificate);
     mbedtls_pk_init(&session->client_private_key);
+    if (!credentials_path || !*credentials_path) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CREDENTIALS_MISSING\n");
+        return -1;
+    }
 
     char *credentials = NULL;
     size_t credentials_length = 0;
