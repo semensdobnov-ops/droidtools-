@@ -174,7 +174,8 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
  * not be mistaken for a truncated TCP packet. Skip non-TCP mux frames. */
 static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in,
                                unsigned char *buffer, int capacity,
-                               int *transferred, const char *where) {
+                               int *transferred, uint16_t *peer_mux_tx,
+                               const char *where) {
     for (int attempt = 0; attempt < 16; ++attempt) {
         int got = 0;
         int rc = libusb_bulk_transfer(handle, endpoint_in, buffer, capacity,
@@ -183,34 +184,30 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             print_libusb_error(where, rc);
             return rc;
         }
-        if (got < 8) {
+        if (got < 16) {
             fprintf(stderr, "LOCKDOWN_MUX_SHORT_HEADER bytes=%d prefix=", got);
             for (int i = 0; i < got; ++i) fprintf(stderr, "%02x", buffer[i]);
             fprintf(stderr, "\n");
             continue;
         }
+
         uint32_t protocol = get_be32(buffer);
         uint32_t declared = get_be32(buffer + 4);
-        if (protocol != 6) {
-            fprintf(stdout, "LOCKDOWN_MUX_SKIP protocol=%u declared=%u bytes=%d prefix=",
-                    protocol, declared, got);
-            for (int i = 0; i < got && i < 20; ++i) fprintf(stdout, "%02x", buffer[i]);
-            fprintf(stdout, "\n");
-            continue;
-        }
-        if (got < 16) {
-            fprintf(stderr, "LOCKDOWN_TCP_MUX_HEADER_SHORT bytes=%d\n", got);
-            continue;
-        }
         uint32_t magic = get_be32(buffer + 8);
-        /* USBMUX2 uses asymmetric magic values: host->device FEEDFACE, device->host FACEFACE. */
-        if (magic != 0xfaceface || declared < 36 || declared > (uint32_t)capacity) {
-            fprintf(stderr, "LOCKDOWN_TCP_BAD_MUX_HEADER magic=0x%08x declared=%u bytes=%d prefix=",
-                    magic, declared, got);
-            for (int i = 0; i < got && i < 20; ++i) fprintf(stderr, "%02x", buffer[i]);
-            fprintf(stderr, "\n");
+        if (magic != 0xfaceface || declared < 16 ||
+            declared > (uint32_t)capacity) {
+            fprintf(stderr,
+                    "LOCKDOWN_MUX_BAD_HEADER protocol=%u magic=0x%08x declared=%u received=%d\n",
+                    protocol, magic, declared, got);
             return LIBUSB_ERROR_IO;
         }
+
+        // USBMux v2 increments its device TX sequence for every mux frame,
+        // including protocol 1 CONTROL notifications. Keep RX sequence current
+        // even when a frame is not TCP, otherwise the next Lockdown payload is
+        // sent with a stale mux acknowledgement and may be silently discarded.
+        if (peer_mux_tx) *peer_mux_tx = get_be16(buffer + 12);
+
         while ((uint32_t)got < declared) {
             int more = 0;
             rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
@@ -223,6 +220,29 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         }
         if ((uint32_t)got != declared) {
             fprintf(stderr, "LOCKDOWN_TCP_FRAME_LENGTH_MISMATCH declared=%u received=%d\n", declared, got);
+            return LIBUSB_ERROR_IO;
+        }
+
+        if (protocol != 6) {
+            if (protocol == 1 && declared > 16) {
+                unsigned int control_type = buffer[16];
+                fprintf(stdout, "USBMUX_CONTROL type=%u bytes=%u text=",
+                        control_type, declared - 17);
+                for (uint32_t i = 17; i < declared; ++i) {
+                    unsigned char ch = buffer[i];
+                    fputc((ch >= 32 && ch <= 126) ? ch : '.', stdout);
+                }
+                fprintf(stdout, "\n");
+            } else {
+                fprintf(stdout, "LOCKDOWN_MUX_SKIP protocol=%u declared=%u bytes=%d\n",
+                        protocol, declared, got);
+            }
+            fflush(stdout);
+            continue;
+        }
+
+        if (declared < 36) {
+            fprintf(stderr, "LOCKDOWN_TCP_HEADER_TOO_SHORT declared=%u\n", declared);
             return LIBUSB_ERROR_IO;
         }
         *transferred = got;
@@ -283,8 +303,8 @@ static int lockdown_get_value(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                 (int)sizeof(response), &transferred,
-                                 "read Lockdown GetValue response");
+                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  "read Lockdown GetValue response");
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -410,8 +430,8 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 24; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                 (int)sizeof(response), &transferred,
-                                 "read Lockdown plist response");
+                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  "read Lockdown plist response");
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -602,6 +622,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
     int transferred = 0;
+    uint16_t peer_mux_tx = 0;
     int rc = send_mux_tcp(handle, endpoint_out, 1, 0,
                           source_port, lockdown_port, 0, 0, 0x02);
     if (rc != 0) {
@@ -609,8 +630,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         return -1;
     }
     rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                 (int)sizeof(response), &transferred,
-                                 "read Lockdown TCP SYN-ACK");
+                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  "read Lockdown TCP SYN-ACK");
     if (rc != 0) return -2;
     if (transferred < 36) {
         fprintf(stderr, "LOCKDOWN_TCP_SHORT_PACKET bytes=%d\n", transferred);
@@ -619,7 +640,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t protocol = get_be32(response);
     uint32_t packet_length = get_be32(response + 4);
     uint32_t magic = get_be32(response + 8);
-    uint16_t peer_mux_tx = get_be16(response + 12);
+    peer_mux_tx = get_be16(response + 12);
     uint16_t peer_source = get_be16(response + 16);
     uint16_t peer_destination = get_be16(response + 18);
     uint32_t peer_seq = get_be32(response + 20);
@@ -698,8 +719,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                     (int)sizeof(response), &transferred,
-                                     "read Lockdown QueryType response");
+                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  "read Lockdown QueryType response");
         if (rc != 0) return -8;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
@@ -808,8 +829,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                     (int)sizeof(response), &transferred,
-                                     "read Lockdown DevicePublicKey response");
+                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  "read Lockdown DevicePublicKey response");
         if (rc != 0) return -20;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
