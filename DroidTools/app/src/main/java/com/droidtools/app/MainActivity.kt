@@ -814,13 +814,13 @@ class MainActivity : Activity() {
             isDaemon = true
             start()
         }
-        val timeoutSeconds = if (pairRecordFile != null) 360L else 90L
+        val timeoutSeconds = if (pairRecordFile != null) 150L else 30L
         try {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
                 throw IllegalStateException(
-                    if (pairRecordFile != null) "Сканирование iPhone и Pair/ValidatePair превысили лимит 180 секунд"
-                    else "Расширенное сканирование USB/Lockdown превысило лимит 90 секунд"
+                    if (pairRecordFile != null) "Сканирование iPhone и Pair/ValidatePair превысили лимит 150 секунд"
+                    else "Ответ USBMux/Lockdown не получен за 30 секунд. Проверь кабель, разблокировку iPad и повтори подключение."
                 )
             }
             val output = try {
