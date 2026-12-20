@@ -1,4 +1,5 @@
 #include <libusb.h>
+#include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -600,6 +601,12 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     size_t public_key_base64_length = (size_t)(data_end - (data_start + 6));
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_FOUND base64_chars=%zu\n",
             public_key_base64_length);
+    fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=");
+    for (size_t i = 0; i < public_key_base64_length; ++i) {
+        unsigned char ch = (unsigned char)data_start[6 + i];
+        if (!isspace(ch)) fputc(ch, stdout);
+    }
+    fputc('\n', stdout);
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
     /* Some basic values may be readable before pairing. Probe each independently
