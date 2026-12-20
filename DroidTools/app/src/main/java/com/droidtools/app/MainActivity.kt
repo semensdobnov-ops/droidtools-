@@ -830,6 +830,18 @@ class MainActivity : Activity() {
             }
             return "Exit code: ${process.exitValue()}\n$output"
         } finally {
+            // Retry root-side cleanup even when the probe times out or is interrupted.
+            if (tlsCredentialsFile != null || pairRecordFile != null) {
+                try {
+                    val cleanup = ProcessBuilder(
+                        "su", "-c",
+                        "rm -f '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem'"
+                    ).redirectErrorStream(true).start()
+                    if (!cleanup.waitFor(3, TimeUnit.SECONDS)) cleanup.destroyForcibly()
+                } catch (_: Exception) {
+                    // The main shell command also removes both temporary files on normal exit.
+                }
+            }
             pairRecordFile?.delete()
             tlsCredentialsFile?.delete()
         }
