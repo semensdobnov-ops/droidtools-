@@ -822,7 +822,7 @@ class MainActivity : Activity() {
         deviceTitle.text = "Устройство Apple обнаружено"
         deviceSubtitle.text = "Получаю доступные характеристики через Lockdown…"
         deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
-        deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\nЗащищённые сведения появятся после pairing и TLS."
+        deviceSummary.text = "Устройство Apple обнаружено. Получаю доступные характеристики…\nЗащищённые сведения появятся после pairing и TLS."
         setProbeEnabled(false)
 
         ioExecutor.execute {
@@ -846,7 +846,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                             status.text = "Отправляю Pair / ValidatePair"
-                            deviceInfo.text = "Ключ iPhone получен. PairRecord собран для этого устройства и сохранён в Android Keystore. Выполняю сопряжение в отдельном usbmux-сеансе…"
+                            deviceInfo.text = "Ключ устройства Apple получен. PairRecord собран и сохранён в Android Keystore. Выполняю сопряжение в отдельном usbmux-сеансе…"
                         }
                     }
 
@@ -869,20 +869,20 @@ class MainActivity : Activity() {
                             when {
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
-                                    status.text = "Сопряжение iPhone подтверждено"
-                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего можно получать расширенные характеристики.\n$result"
+                                    status.text = "Сопряжение с устройством Apple подтверждено"
+                                    deviceInfo.text = "Устройство Apple приняло Pair/ValidatePair. Запрошена Lockdown-сессия; расширенные характеристики зависят от требований TLS.\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_FAILED") ||
                                     result.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> {
-                                    status.text = "iPhone не завершил сопряжение"
-                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй iPhone и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\n$result"
+                                    status.text = "Устройство Apple не завершило сопряжение"
+                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй устройство и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_REQUEST_SENT") -> {
-                                    status.text = "Запрос Pair отправлен · проверяю ответ iPhone"
-                                    deviceInfo.text = "Запрос сопряжения отправлен. Если iPhone показывает окно доверия, подтверди его. Результат Pair/ValidatePair будет в журнале.\n$result"
+                                    status.text = "Запрос Pair отправлен · проверяю ответ устройства Apple"
+                                    deviceInfo.text = "Запрос сопряжения отправлен. Если устройство показывает окно доверия, подтверди его. Результат Pair/ValidatePair будет в журнале.\n$result"
                                 }
                                 else -> {
-                                    status.text = "Lockdown отвечает · iPhone на связи"
+                                    status.text = "Lockdown отвечает · устройство Apple на связи"
                                     deviceInfo.text = "USBMux и TCP Lockdown работают. PairRecord подготовлен; проверка Pair/ValidatePair выполнена неуспешно или не завершена. TLS и защищённые сведения — следующий этап.\n$result"
                                 }
                             }
