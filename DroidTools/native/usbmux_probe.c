@@ -226,8 +226,9 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         if (protocol != 6) {
             if (protocol == 1 && declared > 16) {
                 unsigned int control_type = buffer[16];
-                fprintf(stdout, "USBMUX_CONTROL type=%u bytes=%u text=",
-                        control_type, declared - 17);
+                fprintf(stdout, "USBMUX_CONTROL type=%u device_tx_seq=%u device_rx_seq=%u bytes=%u text=",
+                        control_type, get_be16(buffer + 12), get_be16(buffer + 14),
+                        declared - 17);
                 for (uint32_t i = 17; i < declared; ++i) {
                     unsigned char ch = buffer[i];
                     fputc((ch >= 32 && ch <= 126) ? ch : '.', stdout);
@@ -571,6 +572,13 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
     if (rc == 0) {
         fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
         return 0;
+    }
+    if (rc < 0) {
+        // A transport timeout is not a Lockdown refusal. Sending Pair on a
+        // stream whose receive sequence may be out of sync only obscures the
+        // first failure and can produce a second misleading timeout.
+        fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_ABORTED_TRANSPORT rc=%d; Pair not sent\n", rc);
+        return rc;
     }
 
     fprintf(stdout, "LOCKDOWN_PAIR_REQUEST_SENT\n");
