@@ -169,7 +169,8 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             continue;
         }
         uint32_t magic = get_be32(buffer + 8);
-        if (magic != 0xfeedface || declared < 36 || declared > (uint32_t)capacity) {
+        /* USBMUX2 uses asymmetric magic values: host->device FEEDFACE, device->host FACEFACE. */
+        if (magic != 0xfaceface || declared < 36 || declared > (uint32_t)capacity) {
             fprintf(stderr, "LOCKDOWN_TCP_BAD_MUX_HEADER magic=0x%08x declared=%u bytes=%d prefix=",
                     magic, declared, got);
             for (int i = 0; i < got && i < 20; ++i) fprintf(stderr, "%02x", buffer[i]);
