@@ -520,6 +520,117 @@ static void lockdown_xml_text(const char *source, size_t length,
     target[out] = '\0';
 }
 
+/* Read a simple XML plist string value such as HostID from a PairRecord. */
+static int lockdown_xml_string_value(const char *xml, const char *key,
+                                     char *out, size_t out_capacity) {
+    if (!xml || !key || !out || out_capacity < 2) return -1;
+    char key_tag[256];
+    int written = snprintf(key_tag, sizeof(key_tag), "<key>%s</key>", key);
+    if (written <= 0 || (size_t)written >= sizeof(key_tag)) return -1;
+    const char *entry = strstr(xml, key_tag);
+    if (!entry) return -1;
+    const char *start = strstr(entry + (size_t)written, "<string>");
+    if (!start) return -1;
+    start += 8;
+    const char *end = strstr(start, "</string>");
+    if (!end || end < start) return -1;
+    size_t length = (size_t)(end - start);
+    if (length == 0 || length >= out_capacity) return -1;
+    memcpy(out, start, length);
+    out[length] = '\0';
+    return 0;
+}
+
+/*
+ * Establish an authenticated Lockdown session after pairing. Some iOS builds
+ * permit a non-SSL session; others require TLS. Never continue with plaintext
+ * requests when the device explicitly asks for SSL.
+ */
+static int lockdown_start_session(libusb_device_handle *handle,
+                                  uint8_t endpoint_in, uint8_t endpoint_out,
+                                  uint16_t *peer_mux_tx, uint16_t source_port,
+                                  uint16_t lockdown_port, uint32_t *send_seq,
+                                  uint32_t *recv_next, uint16_t packet_id,
+                                  const char *pair_record_dict,
+                                  int *ssl_enabled) {
+    char host_id[160];
+    char system_buid[160];
+    if (lockdown_xml_string_value(pair_record_dict, "HostID",
+                                  host_id, sizeof(host_id)) != 0 ||
+        lockdown_xml_string_value(pair_record_dict, "SystemBUID",
+                                  system_buid, sizeof(system_buid)) != 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=PAIR_RECORD_HOST_FIELDS_MISSING\n");
+        return -1;
+    }
+
+    char request[1024];
+    int request_length = snprintf(
+        request, sizeof(request),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>StartSession</string>"
+        "<key>HostID</key><string>%s</string>"
+        "<key>SystemBUID</key><string>%s</string>"
+        "</dict></plist>",
+        host_id, system_buid
+    );
+    if (request_length <= 0 || (size_t)request_length >= sizeof(request)) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=REQUEST_TOO_LARGE\n");
+        return -1;
+    }
+
+    char response[8192];
+    int rc = lockdown_exchange_xml(
+        handle, endpoint_in, endpoint_out, peer_mux_tx, source_port,
+        lockdown_port, send_seq, recv_next, packet_id,
+        request, response, sizeof(response)
+    );
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_TRANSPORT_ERROR rc=%d\n", rc);
+        return rc;
+    }
+
+    const char *error_key = strstr(response, "<key>Error</key>");
+    if (error_key) {
+        const char *error_value = strstr(error_key, "<string>");
+        if (error_value) {
+            error_value += 8;
+            const char *end = strstr(error_value, "</string>");
+            if (end) {
+                fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=%.*s\n",
+                        (int)(end - error_value), error_value);
+                return 1;
+            }
+        }
+        fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=UNKNOWN\n");
+        return 1;
+    }
+
+    char session_id[256] = "";
+    (void)lockdown_xml_string_value(response, "SessionID",
+                                    session_id, sizeof(session_id));
+    int requires_ssl = 0;
+    const char *ssl_key = strstr(response, "<key>EnableSessionSSL</key>");
+    if (ssl_key) {
+        const char *true_value = strstr(ssl_key, "<true/>");
+        const char *false_value = strstr(ssl_key, "<false/>");
+        requires_ssl = true_value && (!false_value || true_value < false_value);
+    }
+    if (ssl_enabled) *ssl_enabled = requires_ssl;
+
+    if (!session_id[0]) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=SESSION_ID_MISSING\n");
+        return -1;
+    }
+    fprintf(stdout, "LOCKDOWN_START_SESSION_OK enable_ssl=%d session_id_present=1\n",
+            requires_ssl);
+    if (requires_ssl) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_TLS_REQUIRED\n");
+    }
+    return 0;
+}
+
 /* Find the end of one plist array/dictionary, including nested containers. */
 static const char *lockdown_skip_container(const char *start, const char *tag) {
     char open_tag[24], close_tag[24];
@@ -1255,6 +1366,40 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 fprintf(stdout,
                         "LOCKDOWN_POST_PAIR_INFO_RESULT all=%d battery=%d storage=%d\n",
                         post_pair_all_rc, post_pair_battery_rc, post_pair_storage_rc);
+
+                next_packet_id += 2;
+                int session_ssl_required = 0;
+                int session_rc = lockdown_start_session(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                    source_port, lockdown_port, &send_seq, &recv_next,
+                    next_packet_id, pair_record_dict, &session_ssl_required
+                );
+                fprintf(stdout,
+                        "LOCKDOWN_START_SESSION_RESULT rc=%d ssl_required=%d\n",
+                        session_rc, session_ssl_required);
+                if (session_rc == 0 && !session_ssl_required) {
+                    next_packet_id += 2;
+                    int session_all_rc = lockdown_get_dictionary_values(
+                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                        &send_seq, &recv_next, next_packet_id, NULL
+                    );
+                    next_packet_id += 2;
+                    int session_battery_rc = lockdown_get_dictionary_values(
+                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                        &send_seq, &recv_next, next_packet_id, "com.apple.mobile.battery"
+                    );
+                    next_packet_id += 2;
+                    int session_storage_rc = lockdown_get_dictionary_values(
+                        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                        &send_seq, &recv_next, next_packet_id, "com.apple.disk_usage"
+                    );
+                    fprintf(stdout,
+                            "LOCKDOWN_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
+                            session_all_rc, session_battery_rc, session_storage_rc);
+                } else if (session_rc == 0 && session_ssl_required) {
+                    fprintf(stdout,
+                            "LOCKDOWN_SESSION_INFO_SKIPPED reason=TLS_REQUIRED_PLAINTEXT_NOT_USED\n");
+                }
             }
             free(pair_record_dict);
         }
