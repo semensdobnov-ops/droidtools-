@@ -788,7 +788,7 @@ class MainActivity : Activity() {
             isDaemon = true
             start()
         }
-        val timeoutSeconds = if (pairRecordFile != null) 120L else 30L
+        val timeoutSeconds = if (pairRecordFile != null) 180L else 90L
         try {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
