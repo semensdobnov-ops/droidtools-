@@ -51,6 +51,7 @@ internal object PairRecordStore {
     private const val PREFS = "droidtools_pairing_v1"
     private const val ENCRYPTED_RECORD = "encrypted_record"
     private const val SYSTEM_BUID_KEY = "system_buid"
+    private const val HOST_ID_KEY = "host_id"
     private const val KEY_ALIAS = "DroidTools.PairRecord.AES.v1"
     // Use this provider instance directly. Android may already register a
     // restricted provider named "BC"; looking it up by name can select that
@@ -91,13 +92,19 @@ internal object PairRecordStore {
         val stableSystemBuid = prefs.getString(SYSTEM_BUID_KEY, null)
             ?: previous?.systemBuid
             ?: UUID.randomUUID().toString().uppercase()
-        check(prefs.edit().putString(SYSTEM_BUID_KEY, stableSystemBuid).commit()) {
-            "Не удалось сохранить SystemBUID"
+        val stableHostId = prefs.getString(HOST_ID_KEY, null)
+            ?: previous?.hostId
+            ?: UUID.randomUUID().toString().uppercase()
+        check(prefs.edit()
+            .putString(SYSTEM_BUID_KEY, stableSystemBuid)
+            .putString(HOST_ID_KEY, stableHostId)
+            .commit()) {
+            "Не удалось сохранить HostID/SystemBUID"
         }
 
-        val record = previous?.copy(systemBuid = stableSystemBuid)
-            ?: createRecord(devicePublicKey, fingerprint, stableSystemBuid)
-        if (previous == null || previous.systemBuid != stableSystemBuid) {
+        val record = previous?.copy(systemBuid = stableSystemBuid, hostId = stableHostId)
+            ?: createRecord(devicePublicKey, fingerprint, stableSystemBuid, stableHostId)
+        if (previous == null || previous.systemBuid != stableSystemBuid || previous.hostId != stableHostId) {
             check(prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(record)).commit()) {
                 "Не удалось сохранить PairRecord в Android Keystore"
             }
@@ -146,25 +153,27 @@ internal object PairRecordStore {
         val deviceCertificate: ByteArray
     ) {
         fun toPairRecordXml(): String {
-            fun pem(value: ByteArray): ByteArray {
+            fun pem(value: ByteArray, label: String): ByteArray {
                 val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
                 val body = encoded.chunked(64).joinToString("\n")
-                return "-----BEGIN CERTIFICATE-----\n$body\n-----END CERTIFICATE-----\n"
+                return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
                     .toByteArray(Charsets.US_ASCII)
             }
             fun data(name: String, value: ByteArray) =
-                "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
+                "<key>$name</key><data>\${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
             return "<dict>" +
-                data("DeviceCertificate", pem(deviceCertificate)) +
-                data("HostCertificate", pem(hostCertificate)) +
+                data("DeviceCertificate", pem(deviceCertificate, "CERTIFICATE")) +
+                data("HostCertificate", pem(hostCertificate, "CERTIFICATE")) +
+                data("HostPrivateKey", pem(hostPrivateKey, "PRIVATE KEY")) +
                 "<key>HostID</key><string>$hostId</string>" +
-                data("RootCertificate", pem(rootCertificate)) +
+                data("RootCertificate", pem(rootCertificate, "CERTIFICATE")) +
+                data("RootPrivateKey", pem(rootPrivateKey, "PRIVATE KEY")) +
                 "<key>SystemBUID</key><string>$systemBuid</string>" +
                 "</dict>"
         }
     }
 
-    private fun createRecord(devicePublicKey: PublicKey, fingerprint: String, systemBuid: String): StoredRecord {
+    private fun createRecord(devicePublicKey: PublicKey, fingerprint: String, systemBuid: String, hostId: String): StoredRecord {
         val generator = KeyPairGenerator.getInstance("RSA", cryptoProvider)
         generator.initialize(2048, SecureRandom())
         val rootPair = generator.generateKeyPair()
@@ -222,7 +231,7 @@ internal object PairRecordStore {
 
         return StoredRecord(
             deviceKeyFingerprint = fingerprint,
-            hostId = UUID.randomUUID().toString().uppercase(),
+            hostId = hostId,
             systemBuid = systemBuid,
             rootPrivateKey = rootPair.private.encoded,
             hostPrivateKey = hostPair.private.encoded,
@@ -259,6 +268,19 @@ internal object PairRecordStore {
                 readBytes(), readBytes(), readBytes(), readBytes(), readBytes()
             )
         }
+    }
+
+    @Synchronized
+    fun loadExisting(context: Context): Prepared? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encrypted = prefs.getString(ENCRYPTED_RECORD, null) ?: return null
+        val record = decryptRecord(encrypted) ?: return null
+        return Prepared(
+            deviceKeyFingerprint = record.deviceKeyFingerprint,
+            hostId = record.hostId,
+            systemBuid = record.systemBuid,
+            pairRecordXml = record.toPairRecordXml()
+        )
     }
 
     private fun encryptRecord(record: StoredRecord): String {
