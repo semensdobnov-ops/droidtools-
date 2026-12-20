@@ -973,13 +973,13 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     if (rc == 0) {
         rc = mbedtls_x509_crt_parse(
             &session->client_certificate,
-            (const unsigned char *)certificate_pem, cert_length + 1
+            (const unsigned char *)certificate_pem, cert_length + 2
         );
     }
     if (rc == 0) {
         rc = mbedtls_pk_parse_key(
             &session->client_private_key,
-            (const unsigned char *)private_key_pem, key_length + 1,
+            (const unsigned char *)private_key_pem, key_length + 2,
             NULL, 0, mbedtls_ctr_drbg_random, &session->ctr_drbg
         );
     }
