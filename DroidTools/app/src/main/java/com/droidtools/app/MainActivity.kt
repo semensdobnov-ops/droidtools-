@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
+    private lateinit var deviceSummary: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
     private var logExpanded = false
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
                     infoAttemptedDeviceId = null
                     status.text = "iPhone отключён"
                     deviceInfo.text = "Подключи iPhone через USB-C — Lightning."
+                    deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
                 }
             }
         }
@@ -257,6 +259,58 @@ class MainActivity : Activity() {
         page.addView(hero, matchWrap())
         overviewTarget = hero
         page.addView(sectionTitle("Сведения об устройстве", "DEVICE DETAILS"))
+        val summaryCard = panel()
+        val summaryHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        summaryHeader.addView(TextView(this).apply {
+            text = "▯"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setTextColor(if (darkTheme) Color.rgb(215, 222, 255) else Color.rgb(73, 91, 157))
+            background = rounded(if (darkTheme) Color.rgb(48, 54, 88) else Color.rgb(235, 239, 255), 15)
+            layoutParams = LinearLayout.LayoutParams(dp(66), dp(88))
+        })
+        val summaryHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        summaryHeading.addView(TextView(this).apply {
+            text = "APPLE DEVICE"
+            textSize = 9f
+            letterSpacing = 0.15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (darkTheme) Color.rgb(151, 164, 207) else Color.rgb(126, 135, 164))
+        })
+        summaryHeading.addView(TextView(this).apply {
+            text = "iPhone не подключён"
+            textSize = 19f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+            setPadding(0, dp(3), 0, 0)
+        })
+        summaryHeading.addView(TextView(this).apply {
+            text = "Подключи iPhone для чтения характеристик"
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(3), 0, 0)
+        })
+        summaryCard.addView(summaryHeader.apply { addView(summaryHeading, LinearLayout.LayoutParams(0, -2, 1f)) })
+        summaryCard.addView(View(this).apply {
+            setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(15); bottomMargin = dp(12) })
+        deviceSummary = TextView(this).apply {
+            text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
+            textSize = 13f
+            setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
+            setLineSpacing(dp(5).toFloat(), 1f)
+            setTextIsSelectable(true)
+        }
+        summaryCard.addView(deviceSummary, matchWrap())
+        page.addView(summaryCard, matchWrap())
+        deviceTarget = summaryCard
+
         val infoCard = panel()
         val infoHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         infoHeader.addView(TextView(this).apply {
@@ -305,7 +359,6 @@ class MainActivity : Activity() {
         }
         infoCard.addView(logToggle, matchWrap())
         page.addView(infoCard, matchWrap())
-        deviceTarget = infoCard
         val toolsHeading = sectionTitle("Инструменты", "TOOLS")
         page.addView(toolsHeading)
         toolsTarget = toolsHeading
@@ -731,7 +784,8 @@ class MainActivity : Activity() {
         }
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
-        deviceInfo.text = "Встроенный ARM64 libusb откроет Apple USB-устройство с правами KernelSU, выберет конфигурацию с usbmux и выполнит стартовый протокольный обмен. Termux не требуется."
+        deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
+        deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\\nЗащищённые сведения появятся после pairing и TLS."
         setProbeEnabled(false)
 
         ioExecutor.execute {
@@ -752,6 +806,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                    renderDeviceSummary(result)
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             status.text = "Lockdown отвечает · iPhone на связи"
@@ -771,6 +826,46 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+
+    private fun renderDeviceSummary(result: String) {
+        fun value(key: String): String? =
+            Regex("(?m)^LOCKDOWN_GETVALUE key=" + Regex.escape(key) + " value=(.*)$")
+                .find(result)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+        val productType = value("ProductType")
+        val model = when (productType) {
+            "iPhone12,8" -> "iPhone SE (2-го поколения)"
+            "iPhone12,1" -> "iPhone 11"
+            "iPhone12,3" -> "iPhone 11 Pro"
+            "iPhone12,5" -> "iPhone 11 Pro Max"
+            "iPhone13,1" -> "iPhone 12 mini"
+            "iPhone13,2" -> "iPhone 12"
+            "iPhone13,3" -> "iPhone 12 Pro"
+            "iPhone13,4" -> "iPhone 12 Pro Max"
+            else -> productType ?: "Не определена"
+        }
+        val name = value("DeviceName") ?: "Не получено"
+        val version = value("ProductVersion") ?: "Не получена"
+        val serial = value("SerialNumber") ?: "Недоступен до pairing"
+        val imei = value("InternationalMobileEquipmentIdentity") ?: "Не получен"
+        val battery = value("BatteryCurrentCapacity")?.let { "$it%" } ?: "Не получено"
+        val color = value("DeviceColor") ?: value("DeviceEnclosureColor") ?: "Не получен"
+        val fmi = value("FMMEnabled")?.let {
+            if (it.equals("true", true)) "Включено" else "Выключено"
+        } ?: "Не проверено"
+
+        deviceSummary.text = "Модель: $model" +
+            (if (productType != null) " ($productType)" else "") +
+            "\\nВерсия iOS: $version" +
+            "\\nИмя устройства: $name" +
+            "\\nСерийный номер: $serial" +
+            "\\nIMEI: $imei" +
+            "\\nАккумулятор: $battery" +
+            "\\nЦвет: $color" +
+            "\\nFMI / Activation Lock: $fmi" +
+            "\\n\\nПримечание: «не получено» означает, что текущая Lockdown-сессия не предоставила это поле. Это не означает, что функция или блокировка отсутствует."
     }
 
     private fun checkRootDiagnostics() {
