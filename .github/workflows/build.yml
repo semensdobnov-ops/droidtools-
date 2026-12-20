@@ -88,16 +88,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.10.9-Signed-APK
+          name: DroidTools-0.11.0-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.10.9
-          name: DroidTools 0.10.9
-          body: "DroidTools 0.10.9. Restores USB discovery by rescanning when the app resumes and makes the manual scan button enumerate USB devices instead of jumping straight into Lockdown. Validates an existing encrypted PairRecord before sending a new Pair request, avoiding an unnecessary 90-second trust-dialog wait on already trusted iPhones and iPads. Shows an accurate saved-pair validation status. Bounds USB bulk reads to 2 seconds, caps TLS handshake retries, and adds a finite app-level probe timeout so a missing usbmux/Lockdown reply cannot leave the scan apparently hanging. Adds mbedTLS 3.6.4 to the Android ARM64 native helper. After successful Lockdown StartSession with EnableSessionSSL=true, the helper establishes a TLS client session using RootCertificate and RootPrivateKey from the encrypted Android PairRecord, keeps the TLS credentials out of Pair requests and logs, then performs Lockdown GetValue, battery, disk-usage and 45 individual key probes inside the encrypted session. Reports TLS handshake success/failure with negotiated protocol and cipher; never sends these post-session requests in plaintext. Includes temporary credential-file cleanup and preserves the existing pairing diagnostics, iPad model names, and raw Apple device-color enums. Some values may remain unavailable because the device or iPadOS does not expose them. Signed with the persistent DroidTools signing key."
+          tag_name: v0.11.0
+          name: DroidTools 0.11.0
+          body: "DroidTools 0.11.0. Adds confirmed device actions for restart and shutdown through Apple's diagnostics relay, EnterRecovery through Lockdown, manual DFU entry guidance for iPhone SE 2020 and iPad 10, and USB detection of DFU/Recovery product IDs. Uses the encrypted Android PairRecord and validates existing pairing before executing the selected action. Retains the 0.10.9 USB discovery and diagnostics improvements. Bounds USB bulk reads to 2 seconds, caps TLS handshake retries, and adds a finite app-level probe timeout so a missing usbmux/Lockdown reply cannot leave the scan apparently hanging. Adds mbedTLS 3.6.4 to the Android ARM64 native helper. After successful Lockdown StartSession with EnableSessionSSL=true, the helper establishes a TLS client session using RootCertificate and RootPrivateKey from the encrypted Android PairRecord, keeps the TLS credentials out of Pair requests and logs, then performs Lockdown GetValue, battery, disk-usage and 45 individual key probes inside the encrypted session. Reports TLS handshake success/failure with negotiated protocol and cipher; never sends these post-session requests in plaintext. Includes temporary credential-file cleanup and preserves the existing pairing diagnostics, iPad model names, and raw Apple device-color enums. Some values may remain unavailable because the device or iPadOS does not expose them. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
