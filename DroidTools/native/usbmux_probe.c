@@ -1700,7 +1700,6 @@ static int perform_lockdown_device_action(
                                            response, sizeof(response));
             *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
             if (rc == 0) {
-                char status[64] = "";
                 if (diagnostics_relay_response_success(response)) {
                     fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s transport=tls\n", action);
                     rc = 0;
