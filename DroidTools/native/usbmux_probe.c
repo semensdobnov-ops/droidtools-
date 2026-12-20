@@ -670,19 +670,13 @@ static int lockdown_start_session(libusb_device_handle *handle,
         return rc;
     }
 
-    const char *error_key = strstr(response, "<key>Error</key>");
-    if (error_key) {
-        const char *error_value = strstr(error_key, "<string>");
-        if (error_value) {
-            error_value += 8;
-            const char *end = strstr(error_value, "</string>");
-            if (end) {
-                fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=%.*s\n",
-                        (int)(end - error_value), error_value);
-                return 1;
-            }
-        }
-        fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=UNKNOWN\n");
+    char session_error[128] = "";
+    if (lockdown_xml_string_value(response, "Error",
+                                  session_error, sizeof(session_error)) == 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=%s\n", session_error);
+        /* A missing HostID is the one safe signal to begin Pair. Other errors
+           must be surfaced instead of blindly showing another trust prompt. */
+        if (strcmp(session_error, "InvalidHostID") == 0) return 2;
         return 1;
     }
 
@@ -1840,51 +1834,49 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
                                      uint16_t *peer_mux_tx, uint16_t source_port,
                                      uint16_t lockdown_port, uint32_t *send_seq,
                                      uint32_t *recv_next, uint16_t *next_packet_id,
-                                     const char *pair_record_dict) {
+                                     const char *pair_record_dict, int *ssl_enabled) {
     /*
-     * A saved PairRecord normally means this host is already trusted.
-     * Validate it first: sending Pair first can trigger a new trust-dialog
-     * wait (PairingDialogResponsePending) for up to 90 seconds on every scan.
-     * Only start a new Pair flow when ValidatePair says the saved record is
-     * not valid for this device.
+     * Modern iOS removed ValidatePair from the normal handshake (iOS 11+).
+     * Try StartSession with the saved PairRecord first. Only an explicit
+     * InvalidHostID response justifies starting a new Pair request.
      */
     if (!next_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
-    uint16_t validate_packet_id = *next_packet_id;
-    int rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
-                                     peer_mux_tx, source_port, lockdown_port,
-                                     send_seq, recv_next, validate_packet_id,
-                                     pair_record_dict, "ValidatePair");
-    *next_packet_id = (uint16_t)(validate_packet_id + 2U);
+
+    uint16_t session_packet_id = *next_packet_id;
+    int rc = lockdown_start_session(
+        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        source_port, lockdown_port, send_seq, recv_next,
+        session_packet_id, pair_record_dict, ssl_enabled
+    );
+    *next_packet_id = (uint16_t)(session_packet_id + 2U);
+
     if (rc == 0) {
-        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
+        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID source=StartSession\n");
         return 0;
     }
     if (rc < 0) {
-        fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_ABORTED_TRANSPORT rc=%d\n", rc);
+        fprintf(stdout, "LOCKDOWN_START_SESSION_ABORTED_TRANSPORT rc=%d\n", rc);
         return rc;
     }
-    if (rc == 3) {
-        fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_USER_DENIED\n");
-        return 1;
-    }
-    if (rc == 4) {
-        fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_PASSWORD_PROTECTED\n");
-        return 1;
+    if (rc != 2) {
+        fprintf(stdout, "LOCKDOWN_AUTHENTICATION_FAILED_NO_PAIR_FALLBACK rc=%d\n", rc);
+        return rc;
     }
 
-    fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_NOT_VALID_TRY_PAIR\n");
+    fprintf(stdout, "LOCKDOWN_START_SESSION_REQUIRES_PAIR reason=InvalidHostID\n");
     const unsigned int max_pair_wait_seconds = 90;
-    unsigned int attempt = 0;
-    for (; attempt < max_pair_wait_seconds; ++attempt) {
+    for (unsigned int attempt = 0; attempt < max_pair_wait_seconds; ++attempt) {
         uint16_t pair_packet_id = *next_packet_id;
-        rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
-                                     peer_mux_tx, source_port, lockdown_port,
-                                     send_seq, recv_next, pair_packet_id,
-                                     pair_record_dict, "Pair");
+        rc = lockdown_send_pair_verb(
+            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            source_port, lockdown_port, send_seq, recv_next,
+            pair_packet_id, pair_record_dict, "Pair"
+        );
         *next_packet_id = (uint16_t)(pair_packet_id + 2U);
+
         if (rc == 0) {
             fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED attempts=%u\n", attempt + 1U);
-            return 0;
+            break;
         }
         if (rc == 2) {
             if (attempt == 0) {
@@ -1916,7 +1908,20 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
         fprintf(stdout, "LOCKDOWN_PAIR_REJECTED attempt=%u\n", attempt + 1U);
         return 1;
     }
-    return 1;
+
+    /* Pair was accepted (or the existing trusted host was refreshed). Open
+       the authenticated session before any protected-information requests. */
+    session_packet_id = *next_packet_id;
+    rc = lockdown_start_session(
+        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        source_port, lockdown_port, send_seq, recv_next,
+        session_packet_id, pair_record_dict, ssl_enabled
+    );
+    *next_packet_id = (uint16_t)(session_packet_id + 2U);
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_AFTER_PAIR_FAILED rc=%d\n", rc);
+    }
+    return rc;
 }
 
 static char *read_pair_record_dict(const char *path) {
