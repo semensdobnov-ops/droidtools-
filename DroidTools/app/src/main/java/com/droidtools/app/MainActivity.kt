@@ -387,35 +387,38 @@ class MainActivity : Activity() {
 
         val powerHeading = sectionTitle("Питание и режимы", "DEVICE CONTROL")
         page.addView(powerHeading)
-        page.addView(actionButton("Перезагрузить устройство", false).apply {
+        page.addView(actionButton("Управление устройством  ·  Выключить / Перезагрузить / Recovery / DFU", false).apply {
             setOnClickListener {
-                confirmDeviceAction(
-                    "Перезагрузить устройство?",
-                    "iPhone или iPad будет перезапущен. USB-соединение временно прервётся.",
-                    "restart"
-                )
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Управление iPhone / iPad")
+                    .setItems(arrayOf(
+                        "Перезагрузить устройство",
+                        "Выключить устройство",
+                        "Перевести в Recovery",
+                        "Войти в DFU"
+                    )) { _, which ->
+                        when (which) {
+                            0 -> confirmDeviceAction(
+                                "Перезагрузить устройство?",
+                                "iPhone или iPad будет перезапущен. USB-соединение временно прервётся.",
+                                "restart"
+                            )
+                            1 -> confirmDeviceAction(
+                                "Выключить устройство?",
+                                "iPhone или iPad полностью выключится. Для включения нажми боковую или верхнюю кнопку.",
+                                "shutdown"
+                            )
+                            2 -> confirmDeviceAction(
+                                "Перевести в режим восстановления?",
+                                "Устройство перезапустится в Recovery. Это действие само по себе не стирает данные.",
+                                "recovery"
+                            )
+                            3 -> showDfuInstructions()
+                        }
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
             }
-        }, spacedButtonParams())
-        page.addView(actionButton("Выключить устройство", false).apply {
-            setOnClickListener {
-                confirmDeviceAction(
-                    "Выключить устройство?",
-                    "iPhone или iPad полностью выключится. Для включения нажми боковую или верхнюю кнопку.",
-                    "shutdown"
-                )
-            }
-        }, spacedButtonParams())
-        page.addView(actionButton("Перевести в Recovery", false).apply {
-            setOnClickListener {
-                confirmDeviceAction(
-                    "Перевести в режим восстановления?",
-                    "Устройство перезапустится в Recovery. Это действие не стирает данные само по себе.",
-                    "recovery"
-                )
-            }
-        }, spacedButtonParams())
-        page.addView(actionButton("Войти в DFU · пошагово", false).apply {
-            setOnClickListener { showDfuInstructions() }
         }, spacedButtonParams())
 
         page.addView(actionButton("Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
