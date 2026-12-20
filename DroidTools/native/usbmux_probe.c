@@ -1501,8 +1501,11 @@ static int mux_tcp_connect(libusb_device_handle *handle,
                            uint32_t *send_seq, uint32_t *recv_next) {
     unsigned char response[RX_CAPACITY];
     int transferred = 0;
-    if (!next_mux_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
-    int rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id, 0,
+    if (!next_mux_packet_id || !peer_mux_tx) return LIBUSB_ERROR_INVALID_PARAM;
+    /* This is a second usbmux TCP stream on the same USB mux transport.
+       Its SYN must acknowledge the latest device-wide mux TX sequence,
+       not reset the mux receive acknowledgement to zero. */
+    int rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id, *peer_mux_tx,
                           source_port, destination_port, 0, 0, 0x02);
     if (rc != 0) return rc;
     *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
