@@ -161,13 +161,14 @@ internal object PairRecordStore {
             }
             fun data(name: String, value: ByteArray) =
                 "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
+            // Lockdown Pair/ValidatePair must receive the certificate chain and
+            // host identifiers only. Private keys stay encrypted in Android Keystore
+            // storage and must never be serialized into the PairRecord sent to iPhone.
             return "<dict>" +
                 data("DeviceCertificate", pem(deviceCertificate, "CERTIFICATE")) +
                 data("HostCertificate", pem(hostCertificate, "CERTIFICATE")) +
-                data("HostPrivateKey", pem(hostPrivateKey, "PRIVATE KEY")) +
                 "<key>HostID</key><string>$hostId</string>" +
                 data("RootCertificate", pem(rootCertificate, "CERTIFICATE")) +
-                data("RootPrivateKey", pem(rootPrivateKey, "PRIVATE KEY")) +
                 "<key>SystemBUID</key><string>$systemBuid</string>" +
                 "</dict>"
         }
