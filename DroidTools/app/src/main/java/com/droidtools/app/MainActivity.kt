@@ -845,8 +845,8 @@ class MainActivity : Activity() {
 
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                            status.text = "Отправляю Pair / ValidatePair"
-                            deviceInfo.text = "Ключ устройства Apple получен. PairRecord собран и сохранён в Android Keystore. Выполняю сопряжение в отдельном usbmux-сеансе…"
+                            status.text = "Ожидаю подтверждения доверия на устройстве Apple"
+                            deviceInfo.text = "PairRecord подготовлен. Разблокируй iPad и подтверди запрос «Доверять этому компьютеру», если он появился. DroidTools будет повторять Pair до 90 секунд и дождётся ответа, а не завершит проверку при первом сообщении об ожидании."
                         }
                     }
 
@@ -872,10 +872,26 @@ class MainActivity : Activity() {
                                     status.text = "Сопряжение с устройством Apple подтверждено"
                                     deviceInfo.text = "Устройство Apple приняло Pair/ValidatePair. Запрошена Lockdown-сессия; расширенные характеристики зависят от требований TLS.\n$result"
                                 }
-                                result.contains("LOCKDOWN_PAIR_FAILED") ||
+                                result.contains("LOCKDOWN_PAIR_WAIT_TIMEOUT") -> {
+                                    status.text = "iPad не подтвердил запрос доверия за 90 секунд"
+                                    deviceInfo.text = "Запрос Pair был отправлен, но iPad продолжал ожидать решения или окно доверия не было подтверждено. Разблокируй iPad, проверь появление системного окна «Доверять этому компьютеру» и повтори проверку.\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_USER_DENIED") -> {
+                                    status.text = "На устройстве Apple отклонено доверие"
+                                    deviceInfo.text = "iPad сообщил UserDeniedPairing. Подключи устройство снова и при запросе выбери «Доверять».\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_PASSWORD_PROTECTED") -> {
+                                    status.text = "iPad требует ввода код-пароля"
+                                    deviceInfo.text = "Разблокируй iPad код-паролем, оставь его разблокированным и повтори подключение.\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_REJECTED") ||
                                     result.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> {
-                                    status.text = "Устройство Apple не завершило сопряжение"
-                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй устройство и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\n$result"
+                                    status.text = "Устройство Apple отклонило Pair/ValidatePair"
+                                    deviceInfo.text = "Lockdown вернул отказ при сопряжении. Точная ошибка находится в техническом отчёте; по ней можно отличить неверный PairRecord, ограничения устройства и прочие причины.\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_WAITING_FOR_USER") -> {
+                                    status.text = "Ожидание решения на устройстве Apple"
+                                    deviceInfo.text = "iPad показал запрос доверия, но ещё не подтвердил его. Подтверди «Доверять этому компьютеру» на iPad.\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_REQUEST_SENT") -> {
                                     status.text = "Запрос Pair отправлен · проверяю ответ устройства Apple"
