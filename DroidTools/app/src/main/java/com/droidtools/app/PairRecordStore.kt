@@ -8,6 +8,10 @@ import org.bouncycastle.asn1.ASN1Primitive
 import org.bouncycastle.asn1.pkcs.RSAPublicKey as BcRsaPublicKey
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.BasicConstraints
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.KeyUsage
+import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -22,7 +26,6 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.SecureRandom
-import java.security.Security
 import java.security.cert.X509Certificate
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -48,10 +51,13 @@ internal object PairRecordStore {
     private const val PREFS = "droidtools_pairing_v1"
     private const val ENCRYPTED_RECORD = "encrypted_record"
     private const val KEY_ALIAS = "DroidTools.PairRecord.AES.v1"
+    // Use this provider instance directly. Android may already register a
+    // restricted provider named "BC"; looking it up by name can select that
+    // provider instead of the bundled Bouncy Castle implementation.
+    private val cryptoProvider = BouncyCastleProvider()
 
     @Synchronized
     fun prepare(context: Context, devicePublicKeyBase64: String): Prepared {
-        ensureBouncyCastleProvider()
         val cleanKey = devicePublicKeyBase64.filterNot { it.isWhitespace() }
         require(cleanKey.isNotEmpty()) { "iPhone не передал DevicePublicKey" }
 
@@ -95,7 +101,7 @@ internal object PairRecordStore {
     private fun parseRsaPublicKey(der: ByteArray): PublicKey {
         // Force Bouncy Castle: Android's platform RSA KeyFactory may route
         // imported public-key specs to AndroidKeyStore and reject them.
-        val factory = KeyFactory.getInstance("RSA", "BC")
+        val factory = KeyFactory.getInstance("RSA", cryptoProvider)
         try {
             return factory.generatePublic(X509EncodedKeySpec(der))
         } catch (_: Exception) {
@@ -127,21 +133,26 @@ internal object PairRecordStore {
         val deviceCertificate: ByteArray
     ) {
         fun toPairRecordXml(): String {
+            fun pem(value: ByteArray): ByteArray {
+                val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
+                val body = encoded.chunked(64).joinToString("\\n")
+                return "-----BEGIN CERTIFICATE-----\\n$body\\n-----END CERTIFICATE-----\\n"
+                    .toByteArray(Charsets.US_ASCII)
+            }
             fun data(name: String, value: ByteArray) =
                 "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
             return "<dict>" +
-                data("DeviceCertificate", deviceCertificate) +
-                data("HostCertificate", hostCertificate) +
+                data("DeviceCertificate", pem(deviceCertificate)) +
+                data("HostCertificate", pem(hostCertificate)) +
                 "<key>HostID</key><string>$hostId</string>" +
-                data("RootCertificate", rootCertificate) +
+                data("RootCertificate", pem(rootCertificate)) +
                 "<key>SystemBUID</key><string>$systemBuid</string>" +
                 "</dict>"
         }
     }
 
     private fun createRecord(devicePublicKey: PublicKey, fingerprint: String): StoredRecord {
-        ensureBouncyCastleProvider()
-        val generator = KeyPairGenerator.getInstance("RSA", "BC")
+        val generator = KeyPairGenerator.getInstance("RSA", cryptoProvider)
         generator.initialize(2048, SecureRandom())
         val rootPair = generator.generateKeyPair()
         val hostPair = generator.generateKeyPair()
@@ -153,20 +164,48 @@ internal object PairRecordStore {
         val hostName = X500Name("CN=DroidTools Host")
         val deviceName = X500Name("CN=Apple Device")
 
-        fun certificate(issuer: X500Name, subject: X500Name, publicKey: PublicKey,
-                        signingKey: java.security.PrivateKey, serial: BigInteger): X509Certificate {
+        val extensionUtils = JcaX509ExtensionUtils()
+
+        fun certificate(
+            issuer: X500Name,
+            subject: X500Name,
+            publicKey: PublicKey,
+            signingKey: java.security.PrivateKey,
+            serial: BigInteger,
+            isCa: Boolean,
+            keyUsage: Int,
+            includeSubjectKeyId: Boolean
+        ): X509Certificate {
             val builder = JcaX509v3CertificateBuilder(
                 issuer, serial, notBefore, notAfter, subject, publicKey
             )
+            builder.addExtension(Extension.basicConstraints, true, BasicConstraints(isCa))
+            builder.addExtension(Extension.keyUsage, true, KeyUsage(keyUsage))
+            if (includeSubjectKeyId) {
+                builder.addExtension(
+                    Extension.subjectKeyIdentifier,
+                    false,
+                    extensionUtils.createSubjectKeyIdentifier(publicKey)
+                )
+            }
             val signer = JcaContentSignerBuilder("SHA256withRSA")
-                .setProvider("BC").build(signingKey)
-            return JcaX509CertificateConverter().setProvider("BC")
+                .setProvider(cryptoProvider).build(signingKey)
+            return JcaX509CertificateConverter().setProvider(cryptoProvider)
                 .getCertificate(builder.build(signer))
         }
 
-        val rootCert = certificate(rootName, rootName, rootPair.public, rootPair.private, BigInteger("1"))
-        val hostCert = certificate(rootName, hostName, hostPair.public, rootPair.private, BigInteger("2"))
-        val deviceCert = certificate(rootName, deviceName, devicePublicKey, rootPair.private, BigInteger("3"))
+        val rootCert = certificate(
+            rootName, rootName, rootPair.public, rootPair.private, BigInteger("1"),
+            true, KeyUsage.keyCertSign or KeyUsage.cRLSign, true
+        )
+        val hostCert = certificate(
+            rootName, hostName, hostPair.public, rootPair.private, BigInteger("2"),
+            false, KeyUsage.digitalSignature or KeyUsage.keyEncipherment, true
+        )
+        val deviceCert = certificate(
+            rootName, deviceName, devicePublicKey, rootPair.private, BigInteger("3"),
+            false, KeyUsage.digitalSignature or KeyUsage.keyEncipherment, true
+        )
 
         return StoredRecord(
             deviceKeyFingerprint = fingerprint,
@@ -244,12 +283,6 @@ internal object PairRecordStore {
                 .build()
         )
         return generator.generateKey()
-    }
-
-    private fun ensureBouncyCastleProvider() {
-        if (Security.getProvider("BC") == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
     }
 
     private fun sha256(bytes: ByteArray): String =
