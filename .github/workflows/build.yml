@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.10.2-Signed-APK
+          name: DroidTools-0.10.3-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.10.2
-          name: DroidTools 0.10.2
-          body: "DroidTools 0.10.2. Device diagnostics update: adds an offline iPhone/iPad ProductType database, iPad 10th-generation model labels and A-numbers, broader battery aliases and additional battery fallback keys. Protected fields still depend on successful pairing and Lockdown session access. Parses plist string/integer/real/date/bool values and reports binary/container values by type. Separates front DeviceColor from rear DeviceEnclosureColor and shows raw Apple enum codes instead of pretending they are color names. Increases large-plist receive limits and scan timeouts. Retains the modern Pair response handling introduced in 0.9.8. Fields protected by iOS pairing/TLS may remain unavailable until trusted pairing and session setup work on the real device. Signed with the persistent DroidTools signing key."
+          tag_name: v0.10.3
+          name: DroidTools 0.10.3
+          body: "DroidTools 0.10.3. Device diagnostics update: adds an offline iPhone/iPad ProductType database, iPad 10th-generation model labels and A-numbers, broader battery aliases and additional battery fallback keys. After pairing, DroidTools now sends Lockdown StartSession; it performs a second extended information sweep when the device permits a non-SSL session and safely stops when TLS is required. Parses plist string/integer/real/date/bool values and reports binary/container values by type. Separates front DeviceColor from rear DeviceEnclosureColor and shows raw Apple enum codes instead of pretending they are color names. Increases large-plist receive limits and scan timeouts. Retains the modern Pair response handling introduced in 0.9.8. Fields protected by iOS pairing/TLS may remain unavailable until trusted pairing and session setup work on the real device. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
