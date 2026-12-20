@@ -1226,6 +1226,30 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u after_getvalue_next=%u\n",
                     next_packet_id, next_packet_id);
             fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=%d\n", pair_rc);
+
+            /* If the user accepted the trust prompt and Pair succeeded, run
+               another information sweep on the now-paired Lockdown connection.
+               This may expose values that were hidden during the first scan. */
+            if (pair_rc == 0) {
+                next_packet_id += 2;
+                int post_pair_all_rc = lockdown_get_dictionary_values(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    &send_seq, &recv_next, next_packet_id, NULL
+                );
+                next_packet_id += 2;
+                int post_pair_battery_rc = lockdown_get_dictionary_values(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    &send_seq, &recv_next, next_packet_id, "com.apple.mobile.battery"
+                );
+                next_packet_id += 2;
+                int post_pair_storage_rc = lockdown_get_dictionary_values(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    &send_seq, &recv_next, next_packet_id, "com.apple.disk_usage"
+                );
+                fprintf(stdout,
+                        "LOCKDOWN_POST_PAIR_INFO_RESULT all=%d battery=%d storage=%d\n",
+                        post_pair_all_rc, post_pair_battery_rc, post_pair_storage_rc);
+            }
             free(pair_record_dict);
         }
     }
