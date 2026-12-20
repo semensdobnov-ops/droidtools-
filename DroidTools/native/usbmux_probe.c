@@ -1497,13 +1497,15 @@ static void lockdown_log_error(const char *prefix, const char *xml) {
 static int mux_tcp_connect(libusb_device_handle *handle,
                            uint8_t endpoint_in, uint8_t endpoint_out,
                            uint16_t *peer_mux_tx, uint16_t source_port,
-                           uint16_t destination_port, uint16_t first_packet_id,
+                           uint16_t destination_port, uint16_t *next_mux_packet_id,
                            uint32_t *send_seq, uint32_t *recv_next) {
     unsigned char response[RX_CAPACITY];
     int transferred = 0;
-    int rc = send_mux_tcp(handle, endpoint_out, first_packet_id, 0,
+    if (!next_mux_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
+    int rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id, 0,
                           source_port, destination_port, 0, 0, 0x02);
     if (rc != 0) return rc;
+    *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
     rc = read_mux_tcp_packet(handle, endpoint_in, response, (int)sizeof(response),
                              &transferred, peer_mux_tx, "read diagnostics relay TCP SYN-ACK");
     if (rc != 0) return rc;
@@ -1527,10 +1529,13 @@ static int mux_tcp_connect(libusb_device_handle *handle,
     }
     *send_seq = 1;
     *recv_next = peer_seq + 1;
-    rc = send_mux_tcp(handle, endpoint_out, (uint16_t)(first_packet_id + 1),
+    rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id,
                       *peer_mux_tx, source_port, destination_port,
                       *send_seq, *recv_next, 0x10);
-    if (rc == 0) fprintf(stdout, "DEVICE_ACTION_SERVICE_TCP_CONNECTED port=%u\n", destination_port);
+    if (rc == 0) {
+        *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
+        fprintf(stdout, "DEVICE_ACTION_SERVICE_TCP_CONNECTED port=%u\n", destination_port);
+    }
     return rc;
 }
 
@@ -1538,9 +1543,10 @@ static int perform_lockdown_device_action(
     libusb_device_handle *handle, uint8_t endpoint_in, uint8_t endpoint_out,
     uint16_t *peer_mux_tx, uint16_t lockdown_source_port, uint16_t lockdown_port,
     uint32_t *lockdown_send_seq, uint32_t *lockdown_recv_next,
-    uint16_t packet_id, const char *action, const char *tls_credentials_path,
+    uint16_t *next_mux_packet_id, const char *action, const char *tls_credentials_path,
     int lockdown_ssl_required, struct lockdown_tls_session *lockdown_tls) {
 
+    if (!next_mux_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
     char response[8192];
     if (strcmp(action, "recovery") == 0) {
         const char *request =
@@ -1557,12 +1563,15 @@ static int perform_lockdown_device_action(
             }
             rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, request,
                                            response, sizeof(response));
+            *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
         } else {
             rc = lockdown_exchange_xml(
                 handle, endpoint_in, endpoint_out, peer_mux_tx,
                 lockdown_source_port, lockdown_port,
-                lockdown_send_seq, lockdown_recv_next, packet_id,
+                lockdown_send_seq, lockdown_recv_next, *next_mux_packet_id,
                 request, response, sizeof(response));
+            if (rc == 0)
+                *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
         }
         if (rc != 0) {
             fprintf(stdout, "DEVICE_ACTION_FAILED action=recovery stage=lockdown_transport code=%d\n", rc);
@@ -1606,13 +1615,15 @@ static int perform_lockdown_device_action(
             }
             rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, start_request,
                                            response, sizeof(response));
+            *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
         } else {
             rc = lockdown_exchange_xml(
                 handle, endpoint_in, endpoint_out, peer_mux_tx,
                 lockdown_source_port, lockdown_port,
-                lockdown_send_seq, lockdown_recv_next,
-                (uint16_t)(packet_id + (uint16_t)(i * 4U)),
+                lockdown_send_seq, lockdown_recv_next, *next_mux_packet_id,
                 start_request, response, sizeof(response));
+            if (rc == 0)
+                *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
         }
         if (rc != 0) {
             fprintf(stdout, "DEVICE_ACTION_START_SERVICE_TRANSPORT_ERROR code=%d\n", rc);
@@ -1645,7 +1656,7 @@ static int perform_lockdown_device_action(
     int rc = mux_tcp_connect(
         handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
         service_source_port, (uint16_t)service_port,
-        1, &service_send_seq, &service_recv_next);
+        next_mux_packet_id, &service_send_seq, &service_recv_next);
     if (rc != 0) {
         fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_tcp code=%d\n", action, rc);
         return rc;
@@ -1665,10 +1676,12 @@ static int perform_lockdown_device_action(
             &service_tls, handle, endpoint_in, endpoint_out,
             &service_peer_mux_tx, service_source_port, (uint16_t)service_port,
             &service_send_seq, &service_recv_next,
-            4, tls_credentials_path);
+            *next_mux_packet_id, tls_credentials_path);
         if (rc == 0) {
+            *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
             rc = lockdown_exchange_xml_tls(&service_tls.ssl, action_request,
                                            response, sizeof(response));
+            *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
             if (rc == 0) {
                 char status[64] = "";
                 if (lockdown_xml_string_value(response, "Status", status, sizeof(status)) == 0 &&
@@ -1694,7 +1707,9 @@ static int perform_lockdown_device_action(
         handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
         service_source_port, (uint16_t)service_port,
         &service_send_seq, &service_recv_next,
-        3, action_request, response, sizeof(response));
+        *next_mux_packet_id, action_request, response, sizeof(response));
+    if (rc == 0)
+        *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
     if (rc != 0) {
         fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_exchange code=%d\n",
                 action, rc);
