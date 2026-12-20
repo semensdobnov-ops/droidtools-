@@ -1052,7 +1052,7 @@ class MainActivity : Activity() {
             append("\n\nЦВЕТ И КОРПУС")
             append("\nПередняя сторона (DeviceColor): ").append(frontColour)
             append("\nКорпус (DeviceEnclosureColor): ").append(enclosureColour)
-            append("\nRGB передней стороны/стекла: ").append(frontRgb ?: shown("DeviceRGBColor"))
+            append("\nRGB-код устройства (DeviceRGBColor): ").append(frontRgb ?: shown("DeviceRGBColor"))
             append("\nRGB корпуса: ").append(enclosureRgb ?: shown("DeviceEnclosureRGBColor"))
             append("\nЦвет задней панели (DeviceBackingColor): ").append(shown("DeviceBackingColor"))
             append("\nЦвет стекла (DeviceCoverGlassColor): ").append(shown("DeviceCoverGlassColor"))
