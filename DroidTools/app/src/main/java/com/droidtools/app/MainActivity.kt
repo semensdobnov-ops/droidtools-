@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
     private lateinit var deviceSummary: TextView
+    private lateinit var deviceTitle: TextView
+    private lateinit var deviceSubtitle: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
     private var logExpanded = false
@@ -67,6 +69,8 @@ class MainActivity : Activity() {
                     infoAttemptedDeviceId = null
                     status.text = "iPhone отключён"
                     deviceInfo.text = "Подключи iPhone через USB-C — Lightning."
+                    deviceTitle.text = "iPhone не подключён"
+                    deviceSubtitle.text = "Подключи iPhone для чтения характеристик"
                     deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
                 }
             }
@@ -283,19 +287,21 @@ class MainActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(if (darkTheme) Color.rgb(151, 164, 207) else Color.rgb(126, 135, 164))
         })
-        summaryHeading.addView(TextView(this).apply {
+        deviceTitle = TextView(this).apply {
             text = "iPhone не подключён"
             textSize = 19f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
             setPadding(0, dp(3), 0, 0)
-        })
-        summaryHeading.addView(TextView(this).apply {
+        }
+        summaryHeading.addView(deviceTitle)
+        deviceSubtitle = TextView(this).apply {
             text = "Подключи iPhone для чтения характеристик"
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(3), 0, 0)
-        })
+        }
+        summaryHeading.addView(deviceSubtitle)
         summaryCard.addView(summaryHeader.apply { addView(summaryHeading, LinearLayout.LayoutParams(0, -2, 1f)) })
         summaryCard.addView(View(this).apply {
             setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
@@ -515,8 +521,12 @@ class MainActivity : Activity() {
         val apple = devices.firstOrNull { it.vendorId == 0x05AC }
         if (apple == null) {
             currentAppleDevice = null
+            infoAttemptedDeviceId = null
             setProbeEnabled(false)
             status.text = "iPhone пока не обнаружен"
+            deviceTitle.text = "iPhone не подключён"
+            deviceSubtitle.text = "Подключи iPhone для чтения характеристик"
+            deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
             } else {
@@ -533,6 +543,8 @@ class MainActivity : Activity() {
             currentAppleDevice = null
             setProbeEnabled(false)
             status.text = "iPhone обнаружен · ожидается разрешение"
+            deviceTitle.text = "iPhone обнаружен"
+            deviceSubtitle.text = "Ожидается разрешение Android на USB-доступ"
             val intent = Intent(permissionAction).setPackage(packageName)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
@@ -784,6 +796,8 @@ class MainActivity : Activity() {
         }
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
+        deviceTitle.text = "iPhone обнаружен"
+        deviceSubtitle.text = "Получаю доступные характеристики через Lockdown…"
         deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
         deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\\nЗащищённые сведения появятся после pairing и TLS."
         setProbeEnabled(false)
@@ -856,6 +870,8 @@ class MainActivity : Activity() {
             if (it.equals("true", true)) "Включено" else "Выключено"
         } ?: "Не проверено"
 
+        deviceTitle.text = model
+        deviceSubtitle.text = listOfNotNull(name.takeIf { it != "Не получено" }, version.takeIf { it != "Не получена" }?.let { "iOS $it" }).joinToString(" · ").ifBlank { "iPhone обнаружен · сведения ограничены текущей сессией" }
         deviceSummary.text = "Модель: $model" +
             (if (productType != null) " ($productType)" else "") +
             "\\nВерсия iOS: $version" +
