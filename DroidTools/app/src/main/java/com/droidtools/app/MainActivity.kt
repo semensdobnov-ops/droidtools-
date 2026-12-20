@@ -851,8 +851,21 @@ class MainActivity : Activity() {
                     renderDeviceSummary(result)
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
-                            status.text = "Lockdown отвечает · iPhone на связи"
-                            deviceInfo.text = "USBMux и TCP Lockdown работают. Служба Lockdown вернула ответ на QueryType.\n$result\n\nЕсли журнал содержит PAIR_RECORD_PREPARED, идентификатор пары и сертификаты созданы и зашифрованы Android Keystore. Следующий этап — отправить Pair/ValidatePair и включить TLS."
+                            when {
+                                result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
+                                    result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
+                                    status.text = "Сопряжение iPhone подтверждено"
+                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего повторим запросы серийного номера, IMEI и данных аккумулятора.\\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_REQUEST_SENT") -> {
+                                    status.text = "Запрос Pair отправлен · ожидается доверие iPhone"
+                                    deviceInfo.text = "Разблокируй iPhone. Если появился системный запрос «Доверять этому компьютеру?», нажми «Доверять». Результат Pair/ValidatePair будет в журнале.\\n$result"
+                                }
+                                else -> {
+                                    status.text = "Lockdown отвечает · iPhone на связи"
+                                    deviceInfo.text = "USBMux и TCP Lockdown работают. PairRecord подготовлен; проверка Pair/ValidatePair выполнена неуспешно или не завершена. TLS и защищённые сведения — следующий этап.\\n$result"
+                                }
+                            }
                         } else if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
                             status.text = "USB и TCP Lockdown доступны"
                             deviceInfo.text = "Нативный USBMux и TCP-подключение к службе Lockdown подтверждены, но ответ QueryType пока не получен.\n$result\n\nСледующий этап — проверить обмен plist и причину задержки."
