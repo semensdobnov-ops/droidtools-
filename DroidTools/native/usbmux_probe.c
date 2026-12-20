@@ -429,7 +429,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     size_t stream_length = 0;
     uint32_t expected_length = 0;
 
-    for (int attempt = 0; attempt < 24; ++attempt) {
+    for (int attempt = 0; attempt < 48; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, peer_mux_tx,
