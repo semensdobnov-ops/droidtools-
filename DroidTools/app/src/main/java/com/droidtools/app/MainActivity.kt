@@ -823,25 +823,26 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
 
         ioExecutor.execute {
+            // Use one native usbmux session per button press. The old implementation
+            // launched a second helper immediately after PairRecord creation; the
+            // second VERSION handshake could consume a stale USB frame and abort.
+            val existingPair = PairRecordStore.loadExisting(this)
             var result = try {
-                runNativeUsbMuxProbe(device)
+                runNativeUsbMuxProbe(device, existingPair?.pairRecordXml)
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
+
             val devicePublicKey = Regex("(?m)^LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=([A-Za-z0-9+/=]+)$")
                 .find(result)?.groupValues?.get(1)
-            if (devicePublicKey != null) {
+
+            if (existingPair != null) {
+                result += "\\nPAIR_RECORD_REUSED encrypted=AndroidKeystore fingerprint=${existingPair.deviceKeyFingerprint} hostId=${existingPair.hostId} systemBuid=${existingPair.systemBuid}"
+            } else if (devicePublicKey != null) {
                 try {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
-                    runOnUiThread {
-                        if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                            status.text = "Запрашиваю доверие iPhone · Pair / ValidatePair"
-                            deviceInfo.text = "PairRecord подготовлен и защищён Android Keystore. Если на iPhone появится запрос «Доверять этому компьютеру?», нажми «Доверять» и оставь iPhone разблокированным."
-                        }
-                    }
-                    val pairingResult = runNativeUsbMuxProbe(device, prepared.pairRecordXml)
-                    result += "\\nPAIRING_ATTEMPT_BEGIN\\n$pairingResult\\nPAIRING_ATTEMPT_END"
+                    result += "\\nPAIR_RECORD_READY_NEXT_SCAN Нажми «Найти iPhone через USB» ещё раз, чтобы отправить сохранённую пару одним USBMux-сеансом."
                 } catch (e: Exception) {
                     result += "\\nPAIR_RECORD_PREPARE_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                 }
