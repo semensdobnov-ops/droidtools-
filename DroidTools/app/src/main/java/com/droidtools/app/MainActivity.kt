@@ -793,8 +793,8 @@ class MainActivity : Activity() {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
                 throw IllegalStateException(
-                    if (pairRecordFile != null) "Ожидание ответа Pair/ValidatePair превысило лимит 120 секунд"
-                    else "Нативная проверка USB превысила лимит 30 секунд"
+                    if (pairRecordFile != null) "Сканирование iPhone и Pair/ValidatePair превысили лимит 180 секунд"
+                    else "Расширенное сканирование USB/Lockdown превысило лимит 90 секунд"
                 )
             }
             val output = try {
