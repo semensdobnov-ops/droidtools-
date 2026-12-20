@@ -1124,7 +1124,12 @@ class MainActivity : Activity() {
             val pairingState = when {
                 normalized.contains("LOCKDOWN_PAIRING_TRUSTED") -> "Сопряжение подтверждено"
                 normalized.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> "Сопряжение уже было подтверждено"
-                normalized.contains("LOCKDOWN_PAIR_FAILED") || normalized.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> "Сопряжение не подтверждено"
+                normalized.contains("LOCKDOWN_PAIR_WAIT_TIMEOUT") -> "Ожидание подтверждения истекло"
+                normalized.contains("LOCKDOWN_PAIR_WAITING_FOR_USER") -> "Ожидание решения на устройстве Apple"
+                normalized.contains("LOCKDOWN_PAIR_USER_DENIED") -> "Пользователь отклонил запрос"
+                normalized.contains("LOCKDOWN_PAIR_PASSWORD_PROTECTED") -> "Требуется код-пароль устройства"
+                normalized.contains("LOCKDOWN_PAIR_REJECTED") ||
+                    normalized.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> "iOS отклонила запрос сопряжения"
                 else -> "Не подтверждено"
             }
             val sessionState = when {
