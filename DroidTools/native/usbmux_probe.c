@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 #define APPLE_VID 0x05ac
 #define MUX_CLASS 0xff
@@ -86,6 +87,38 @@ static int find_mux_target(libusb_device *device,
         if (found) return 0;
     }
     return LIBUSB_ERROR_NOT_FOUND;
+}
+
+static void detach_configuration_interfaces(libusb_device_handle *handle,
+                                             libusb_device *device,
+                                             int configuration_value,
+                                             const char *phase) {
+    if (configuration_value <= 0) return;
+    struct libusb_config_descriptor *config = NULL;
+    int rc = libusb_get_config_descriptor_by_value(
+        device, (uint8_t)configuration_value, &config
+    );
+    if (rc != 0 || !config) {
+        fprintf(stdout, "USB_DRIVER_SCAN phase=%s config=%d error=%d\\n",
+                phase, configuration_value, rc);
+        return;
+    }
+
+    for (int i = 0; i < config->bNumInterfaces; ++i) {
+        const struct libusb_interface *interface = &config->interface[i];
+        for (int a = 0; a < interface->num_altsetting; ++a) {
+            int number = interface->altsetting[a].bInterfaceNumber;
+            int active = libusb_kernel_driver_active(handle, (uint8_t)number);
+            int detach = libusb_detach_kernel_driver(handle, (uint8_t)number);
+            fprintf(stdout,
+                    "USB_DRIVER_DETACH phase=%s interface=%d active=%d detach=%d\\n",
+                    phase, number, active, detach);
+            // NOT_FOUND means no kernel driver was attached. NOT_SUPPORTED
+            // means this Android kernel does not expose the driver query;
+            // continue and let SET_CONFIGURATION provide the definitive result.
+        }
+    }
+    libusb_free_config_descriptor(config);
 }
 
 static int send_packet(libusb_device_handle *handle, uint8_t endpoint,
@@ -966,31 +999,29 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
     fflush(stdout);
 
     if (current_config != config_value) {
-        // Release kernel drivers on both sides of the configuration switch.
-        // USBFS may reject SETCONFIGURATION while any old interface is bound.
-        int values_to_detach[2] = { current_config, config_value };
-        for (int v = 0; v < 2; ++v) {
-            if (values_to_detach[v] <= 0 || (v == 1 && values_to_detach[1] == values_to_detach[0])) continue;
-            struct libusb_config_descriptor *config = NULL;
-            int cfg_rc = libusb_get_config_descriptor_by_value(target, (uint8_t)values_to_detach[v], &config);
-            if (cfg_rc != 0 || !config) continue;
-            for (int i = 0; i < config->bNumInterfaces; ++i) {
-                int number = config->interface[i].altsetting[0].bInterfaceNumber;
-                int active = libusb_kernel_driver_active(handle, number);
-                if (active == 1) {
-                    int detach_rc = libusb_detach_kernel_driver(handle, number);
-                    if (detach_rc != 0) print_libusb_error("libusb_detach_kernel_driver", detach_rc);
-                } else if (active < 0 && active != LIBUSB_ERROR_NOT_SUPPORTED) {
-                    print_libusb_error("libusb_kernel_driver_active", active);
-                }
-            }
-            libusb_free_config_descriptor(config);
-        }
+        // Android kernels may not implement GETDRIVER reliably. Do not rely on
+        // kernel_driver_active()==1 before issuing DISCONNECT for each interface.
+        detach_configuration_interfaces(handle, target, current_config, "current");
+        detach_configuration_interfaces(handle, target, config_value, "target");
+
         rc = libusb_set_configuration(handle, config_value);
+        if (rc == LIBUSB_ERROR_BUSY) {
+            fprintf(stdout, "USB_CONFIG_RETRY reason=BUSY\\n");
+            fflush(stdout);
+            usleep(250000);
+            detach_configuration_interfaces(handle, target, current_config, "retry-current");
+            detach_configuration_interfaces(handle, target, config_value, "retry-target");
+            rc = libusb_set_configuration(handle, config_value);
+        }
         if (rc != 0) {
             print_libusb_error("libusb_set_configuration", rc);
+            fprintf(stdout, "USB_CONFIG_SWITCH_FAILED current=%d target=%d interface=%d\\n",
+                    current_config, config_value, interface_number);
             goto cleanup;
         }
+        fprintf(stdout, "USB_CONFIG_SWITCH_OK from=%d to=%d\\n",
+                current_config, config_value);
+        fflush(stdout);
     }
 
     rc = libusb_claim_interface(handle, interface_number);
