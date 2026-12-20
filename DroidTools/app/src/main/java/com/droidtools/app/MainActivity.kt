@@ -824,12 +824,11 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
 
         ioExecutor.execute {
-            // Use one native usbmux session per button press. The old implementation
-            // launched a second helper immediately after PairRecord creation; the
-            // second VERSION handshake could consume a stale USB frame and abort.
-            val existingPair = PairRecordStore.loadExisting(this)
+            // Stage 1: open a clean usbmux session and read DevicePublicKey.
+            // PairRecordStore.prepare checks the fingerprint, so an old record
+            // from another iPhone is never sent to the connected device.
             var result = try {
-                runNativeUsbMuxProbe(device, existingPair?.pairRecordXml)
+                runNativeUsbMuxProbe(device)
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
@@ -837,16 +836,28 @@ class MainActivity : Activity() {
             val devicePublicKey = Regex("(?m)^LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=([A-Za-z0-9+/=]+)$")
                 .find(result)?.groupValues?.get(1)
 
-            if (existingPair != null) {
-                result += "\\nPAIR_RECORD_REUSED encrypted=AndroidKeystore fingerprint=${existingPair.deviceKeyFingerprint} hostId=${existingPair.hostId} systemBuid=${existingPair.systemBuid}"
-            } else if (devicePublicKey != null) {
+            if (devicePublicKey != null && result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                 try {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
-                    result += "\\nPAIR_RECORD_READY_NEXT_SCAN Нажми «Найти iPhone через USB» ещё раз, чтобы отправить сохранённую пару одним USBMux-сеансом."
+
+                    runOnUiThread {
+                        if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                            status.text = "Отправляю Pair / ValidatePair"
+                            deviceInfo.text = "Ключ iPhone получен. PairRecord собран для этого устройства и сохранён в Android Keystore. Выполняю сопряжение в отдельном usbmux-сеансе…"
+                        }
+                    }
+
+                    // Stage 2: reopen usbmux only after the record is built from
+                    // this phone's public key. The VERSION reader skips pre-version
+                    // MUX_PROTO_CONTROL notifications before accepting VERSION.
+                    val pairingResult = runNativeUsbMuxProbe(device, prepared.pairRecordXml)
+                    result += "\\nPAIRING_ATTEMPT_BEGIN\\n$pairingResult\\nPAIRING_ATTEMPT_END"
                 } catch (e: Exception) {
-                    result += "\\nPAIR_RECORD_PREPARE_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                    result += "\\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                 }
+            } else {
+                result += "\\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
@@ -854,18 +865,19 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
-                                result.contains("PAIR_RECORD_READY_NEXT_SCAN") -> {
-                                    status.text = "PairRecord готов · повтори поиск для сопряжения"
-                                    deviceInfo.text = "Данные пары сохранены. Нажми «Найти iPhone через USB» ещё раз — теперь Pair/ValidatePair будет выполнен в том же USBMux-сеансе, без повторного запуска транспорта. Оставь iPhone разблокированным.\\n$result"
-                                }
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
                                     status.text = "Сопряжение iPhone подтверждено"
-                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего повторим запросы серийного номера, IMEI и данных аккумулятора.\\n$result"
+                                    deviceInfo.text = "iPhone принял Pair/ValidatePair. Следующий этап — StartSession и TLS, после чего можно получать расширенные характеристики.\\n$result"
+                                }
+                                result.contains("LOCKDOWN_PAIR_FAILED") ||
+                                    result.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> {
+                                    status.text = "iPhone не завершил сопряжение"
+                                    deviceInfo.text = "Pair/ValidatePair вернул отказ или транспортную ошибку. Разблокируй iPhone и проверь системный запрос доверия. Подробная причина находится в техническом журнале.\\n$result"
                                 }
                                 result.contains("LOCKDOWN_PAIR_REQUEST_SENT") -> {
-                                    status.text = "Запрос Pair отправлен · ожидается доверие iPhone"
-                                    deviceInfo.text = "Разблокируй iPhone. Если появился системный запрос «Доверять этому компьютеру?», нажми «Доверять». Результат Pair/ValidatePair будет в журнале.\\n$result"
+                                    status.text = "Запрос Pair отправлен · проверяю ответ iPhone"
+                                    deviceInfo.text = "Запрос сопряжения отправлен. Если iPhone показывает окно доверия, подтверди его. Результат Pair/ValidatePair будет в журнале.\\n$result"
                                 }
                                 else -> {
                                     status.text = "Lockdown отвечает · iPhone на связи"
