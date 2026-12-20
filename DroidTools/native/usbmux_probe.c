@@ -388,6 +388,42 @@ static int lockdown_get_value(libusb_device_handle *handle,
 }
 
 
+/* Probe important individual keys even when GetValue without a Key succeeds.
+ * The full dictionary can omit optional/protected values while individual
+ * requests still return them on some iOS releases. */
+static int lockdown_probe_known_values(libusb_device_handle *handle,
+                                       uint8_t endpoint_in, uint8_t endpoint_out,
+                                       uint16_t *peer_mux_tx, uint16_t source_port,
+                                       uint16_t lockdown_port, uint32_t *send_seq,
+                                       uint32_t *recv_next, uint16_t first_packet_id) {
+    static const char *keys[] = {
+        "SerialNumber", "InternationalMobileEquipmentIdentity",
+        "InternationalMobileEquipmentIdentity2", "MEID", "DeviceColor",
+        "DeviceRGBColor", "DeviceEnclosureColor", "DeviceEnclosureRGBColor",
+        "DeviceBackingColor", "DeviceHousingColor", "DeviceEnclosureMaterial",
+        "BatteryCurrentCapacity", "BatteryIsCharging", "BatteryHealth",
+        "CycleCount", "BatteryCycleCount", "MaximumCapacityPercent",
+        "MaximumCapacity", "DesignCapacity", "NominalChargeCapacity",
+        "AppleRawMaxCapacity", "AppleRawCurrentCapacity", "BatteryHealthMetric",
+        "BasebandVersion", "BasebandSerialNumber", "WiFiAddress",
+        "BluetoothAddress", "EthernetAddress", "TelephonyCapability",
+        "ActivationState", "FMMEnabled", "PasswordProtected",
+        "TotalDataCapacity", "TotalDataAvailable", "UniqueDeviceID"
+    };
+    int successes = 0;
+    uint16_t packet_id = first_packet_id;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        int rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
+                                    peer_mux_tx, source_port, lockdown_port,
+                                    send_seq, recv_next, packet_id, keys[i]);
+        if (rc == 0) successes++;
+        packet_id = (uint16_t)(packet_id + 2);
+    }
+    fprintf(stdout, "LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=%d total=%zu\n",
+            successes, sizeof(keys) / sizeof(keys[0]));
+    return packet_id;
+}
+
 /* Send an arbitrary length-prefixed Lockdown plist and collect one response. */
 static int lockdown_exchange_xml(libusb_device_handle *handle,
                                  uint8_t endpoint_in, uint8_t endpoint_out,
@@ -1363,7 +1399,11 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                another information sweep on the now-paired Lockdown connection.
                This may expose values that were hidden during the first scan. */
             if (pair_rc == 0) {
-                next_packet_id += 2;
+                next_packet_id = lockdown_probe_known_values(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                    source_port, lockdown_port, &send_seq, &recv_next,
+                    (uint16_t)(next_packet_id + 2)
+                );
                 int post_pair_all_rc = lockdown_get_dictionary_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
                     &send_seq, &recv_next, next_packet_id, NULL
@@ -1411,6 +1451,11 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     fprintf(stdout,
                             "LOCKDOWN_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
                             session_all_rc, session_battery_rc, session_storage_rc);
+                    next_packet_id = lockdown_probe_known_values(
+                        handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                        source_port, lockdown_port, &send_seq, &recv_next,
+                        (uint16_t)(next_packet_id + 2)
+                    );
                 } else if (session_rc == 0 && session_ssl_required) {
                     fprintf(stdout,
                             "LOCKDOWN_SESSION_INFO_SKIPPED reason=TLS_REQUIRED_PLAINTEXT_NOT_USED\n");
