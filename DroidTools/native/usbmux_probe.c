@@ -1482,7 +1482,7 @@ static int lockdown_response_success(const char *xml, const char *expected_verb)
 static int diagnostics_relay_response_success(const char *xml) {
     if (!xml || strstr(xml, "<key>Error</key>")) return 0;
     char result[64] = "";
-    if (lockdown_xml_string_value(xml, "Result", result, sizeof(result)) != 0)
+    if (lockdown_xml_string_value(xml, "Status", result, sizeof(result)) != 0)
         return 0;
     return strcmp(result, "Success") == 0;
 }
@@ -1700,7 +1700,7 @@ static int perform_lockdown_device_action(
                     rc = 0;
                 } else {
                     char result_value[64] = "";
-                    (void)lockdown_xml_string_value(response, "Result", result_value, sizeof(result_value));
+                    (void)lockdown_xml_string_value(response, "Status", result_value, sizeof(result_value));
                     lockdown_log_error("DEVICE_ACTION_DIAGNOSTICS_RELAY_REJECTED", response);
                     fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_reply result=%s\n",
                             action, result_value[0] ? result_value : "missing");
@@ -1733,7 +1733,7 @@ static int perform_lockdown_device_action(
         return 0;
     }
     char service_result[64] = "";
-    (void)lockdown_xml_string_value(response, "Result", service_result, sizeof(service_result));
+    (void)lockdown_xml_string_value(response, "Status", service_result, sizeof(service_result));
     lockdown_log_error("DEVICE_ACTION_DIAGNOSTICS_RELAY_REJECTED", response);
     fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_reply result=%s\n",
             action, service_result[0] ? service_result : "missing");
