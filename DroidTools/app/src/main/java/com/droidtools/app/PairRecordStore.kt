@@ -4,6 +4,9 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.bouncycastle.asn1.ASN1Primitive
+import org.bouncycastle.asn1.pkcs.RSAPublicKey as BcRsaPublicKey
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
@@ -21,6 +24,7 @@ import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.Security
 import java.security.cert.X509Certificate
+import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Date
 import java.util.UUID
@@ -49,9 +53,24 @@ internal object PairRecordStore {
     fun prepare(context: Context, devicePublicKeyBase64: String): Prepared {
         val cleanKey = devicePublicKeyBase64.filterNot { it.isWhitespace() }
         require(cleanKey.isNotEmpty()) { "iPhone не передал DevicePublicKey" }
-        val deviceKeyDer = Base64.decode(cleanKey, Base64.DEFAULT)
-        val devicePublicKey = KeyFactory.getInstance("RSA")
-            .generatePublic(X509EncodedKeySpec(deviceKeyDer))
+
+        // Lockdown implementations may return DevicePublicKey as base64 of a PEM
+        // document, not directly as DER SubjectPublicKeyInfo. Accept both PEM and
+        // DER, and both PKCS#1 RSAPublicKey and X.509 SubjectPublicKeyInfo forms.
+        val suppliedBytes = Base64.decode(cleanKey, Base64.DEFAULT)
+        val suppliedText = suppliedBytes.toString(Charsets.US_ASCII).trim()
+        val deviceKeyDer = if (suppliedText.startsWith("-----BEGIN")) {
+            val pemBody = suppliedText.lineSequence()
+                .filterNot { it.trim().startsWith("-----") }
+                .joinToString("") { it.trim() }
+            require(pemBody.isNotEmpty()) { "DevicePublicKey PEM не содержит данных" }
+            Base64.decode(pemBody, Base64.DEFAULT)
+        } else {
+            suppliedBytes
+        }
+        require(deviceKeyDer.isNotEmpty()) { "Пустой DER-ключ iPhone" }
+
+        val devicePublicKey = parseRsaPublicKey(deviceKeyDer)
         val fingerprint = sha256(deviceKeyDer)
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -59,7 +78,9 @@ internal object PairRecordStore {
         val record = stored?.let { decryptRecord(it) }
             ?.takeIf { it.deviceKeyFingerprint == fingerprint }
             ?: createRecord(devicePublicKey, fingerprint).also {
-                prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(it)).commit()
+                check(prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(it)).commit()) {
+                    "Не удалось сохранить PairRecord в Android Keystore"
+                }
             }
 
         return Prepared(
@@ -67,6 +88,28 @@ internal object PairRecordStore {
             hostId = record.hostId,
             systemBuid = record.systemBuid,
             pairRecordXml = record.toPairRecordXml()
+        )
+    }
+
+    private fun parseRsaPublicKey(der: ByteArray): PublicKey {
+        val factory = KeyFactory.getInstance("RSA")
+        try {
+            return factory.generatePublic(X509EncodedKeySpec(der))
+        } catch (_: Exception) {
+            // Apple DevicePublicKey is commonly PKCS#1 RSAPublicKey DER.
+            // Android's X509EncodedKeySpec expects the outer SubjectPublicKeyInfo
+            // wrapper, so convert the raw modulus/exponent explicitly.
+        }
+
+        val primitive = ASN1Primitive.fromByteArray(der)
+        val rsa = try {
+            BcRsaPublicKey.getInstance(primitive)
+        } catch (_: Exception) {
+            val subjectPublicKeyInfo = SubjectPublicKeyInfo.getInstance(primitive)
+            BcRsaPublicKey.getInstance(subjectPublicKeyInfo.parsePublicKey())
+        }
+        return factory.generatePublic(
+            RSAPublicKeySpec(rsa.modulus, rsa.publicExponent)
         )
     }
 
