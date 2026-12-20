@@ -11,8 +11,8 @@ android {
         applicationId = "com.droidtools.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "0.7.8"
+        versionCode = 43
+        versionName = "0.7.9"
     }
 
     signingConfigs {
@@ -43,4 +43,10 @@ android {
 
 kotlin {
     jvmToolchain(17)
+}
+
+
+dependencies {
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.80")
 }
