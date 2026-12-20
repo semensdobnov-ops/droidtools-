@@ -520,6 +520,21 @@ static void lockdown_xml_text(const char *source, size_t length,
     target[out] = '\0';
 }
 
+/* Parse a plist boolean after a dictionary key. Return 1=true, 0=false, -1=missing/invalid. */
+static int lockdown_xml_boolean_value(const char *xml, const char *key) {
+    if (!xml || !key) return -1;
+    char key_tag[256];
+    int written = snprintf(key_tag, sizeof(key_tag), "<key>%s</key>", key);
+    if (written <= 0 || (size_t)written >= sizeof(key_tag)) return -1;
+    const char *entry = strstr(xml, key_tag);
+    if (!entry) return -1;
+    const char *value = entry + (size_t)written;
+    while (*value == ' ' || *value == '\r' || *value == '\n' || *value == '\t') value++;
+    if (!strncmp(value, "<true/>", 7) || !strncmp(value, "<true />", 8)) return 1;
+    if (!strncmp(value, "<false/>", 8) || !strncmp(value, "<false />", 9)) return 0;
+    return -1;
+}
+
 /* Read a simple XML plist string value such as HostID from a PairRecord. */
 static int lockdown_xml_string_value(const char *xml, const char *key,
                                      char *out, size_t out_capacity) {
@@ -610,23 +625,23 @@ static int lockdown_start_session(libusb_device_handle *handle,
     char session_id[256] = "";
     (void)lockdown_xml_string_value(response, "SessionID",
                                     session_id, sizeof(session_id));
-    int requires_ssl = 0;
-    const char *ssl_key = strstr(response, "<key>EnableSessionSSL</key>");
-    if (ssl_key) {
-        const char *true_value = strstr(ssl_key, "<true/>");
-        const char *false_value = strstr(ssl_key, "<false/>");
-        requires_ssl = true_value && (!false_value || true_value < false_value);
-    }
+    int requires_ssl = lockdown_xml_boolean_value(response, "EnableSessionSSL");
     if (ssl_enabled) *ssl_enabled = requires_ssl;
 
     if (!session_id[0]) {
         fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=SESSION_ID_MISSING\n");
         return -1;
     }
+    if (requires_ssl < 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=ENABLE_SESSION_SSL_MISSING_OR_INVALID\n");
+        return -1;
+    }
     fprintf(stdout, "LOCKDOWN_START_SESSION_OK enable_ssl=%d session_id_present=1\n",
             requires_ssl);
-    if (requires_ssl) {
+    if (requires_ssl == 1) {
         fprintf(stdout, "LOCKDOWN_START_SESSION_TLS_REQUIRED\n");
+    } else {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_PLAINTEXT_ALLOWED\n");
     }
     return 0;
 }
