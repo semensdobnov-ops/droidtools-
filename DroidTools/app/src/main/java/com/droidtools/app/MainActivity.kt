@@ -694,17 +694,27 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
 
         ioExecutor.execute {
-            val result = try {
+            var result = try {
                 runNativeUsbMuxProbe(device)
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
+            }
+            val devicePublicKey = Regex("(?m)^LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=([A-Za-z0-9+/=]+)$")
+                .find(result)?.groupValues?.get(1)
+            if (devicePublicKey != null) {
+                try {
+                    val prepared = PairRecordStore.prepare(this, devicePublicKey)
+                    result += "\\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
+                } catch (e: Exception) {
+                    result += "\\nPAIR_RECORD_PREPARE_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
+                }
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             status.text = "Lockdown отвечает · iPhone на связи"
-                            deviceInfo.text = "USBMux и TCP Lockdown работают. Служба Lockdown вернула ответ на QueryType.\n$result\n\nСледующий этап — pairing record, Pair/ValidatePair и TLS, затем запрос сведений об устройстве."
+                            deviceInfo.text = "USBMux и TCP Lockdown работают. Служба Lockdown вернула ответ на QueryType.\n$result\n\nЕсли журнал содержит PAIR_RECORD_PREPARED, идентификатор пары и сертификаты созданы и зашифрованы Android Keystore. Следующий этап — отправить Pair/ValidatePair и включить TLS."
                         } else if (result.contains("LOCKDOWN_TCP_CONNECTED")) {
                             status.text = "USB и TCP Lockdown доступны"
                             deviceInfo.text = "Нативный USBMux и TCP-подключение к службе Lockdown подтверждены, но ответ QueryType пока не получен.\n$result\n\nСледующий этап — проверить обмен plist и причину задержки."
