@@ -1,0 +1,206 @@
+package com.droidtools.app
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.SecureRandom
+import java.security.Security
+import java.security.cert.X509Certificate
+import java.security.spec.X509EncodedKeySpec
+import java.util.Date
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Creates and securely persists the host identity used by the Lockdown Pair request.
+ * Private keys are encrypted with an AES-GCM key held by Android Keystore.
+ */
+internal object PairRecordStore {
+    data class Prepared(
+        val deviceKeyFingerprint: String,
+        val hostId: String,
+        val systemBuid: String,
+        val pairRecordXml: String
+    )
+
+    private const val PREFS = "droidtools_pairing_v1"
+    private const val ENCRYPTED_RECORD = "encrypted_record"
+    private const val KEY_ALIAS = "DroidTools.PairRecord.AES.v1"
+
+    @Synchronized
+    fun prepare(context: Context, devicePublicKeyBase64: String): Prepared {
+        val cleanKey = devicePublicKeyBase64.filterNot { it.isWhitespace() }
+        require(cleanKey.isNotEmpty()) { "iPhone не передал DevicePublicKey" }
+        val deviceKeyDer = Base64.decode(cleanKey, Base64.DEFAULT)
+        val devicePublicKey = KeyFactory.getInstance("RSA")
+            .generatePublic(X509EncodedKeySpec(deviceKeyDer))
+        val fingerprint = sha256(deviceKeyDer)
+
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString(ENCRYPTED_RECORD, null)
+        val record = stored?.let { decryptRecord(it) }
+            ?.takeIf { it.deviceKeyFingerprint == fingerprint }
+            ?: createRecord(devicePublicKey, fingerprint).also {
+                prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(it)).commit()
+            }
+
+        return Prepared(
+            deviceKeyFingerprint = fingerprint,
+            hostId = record.hostId,
+            systemBuid = record.systemBuid,
+            pairRecordXml = record.toPairRecordXml()
+        )
+    }
+
+    private data class StoredRecord(
+        val deviceKeyFingerprint: String,
+        val hostId: String,
+        val systemBuid: String,
+        val rootPrivateKey: ByteArray,
+        val hostPrivateKey: ByteArray,
+        val rootCertificate: ByteArray,
+        val hostCertificate: ByteArray,
+        val deviceCertificate: ByteArray
+    ) {
+        fun toPairRecordXml(): String {
+            fun data(name: String, value: ByteArray) =
+                "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
+            return "<dict>" +
+                data("DeviceCertificate", deviceCertificate) +
+                data("HostCertificate", hostCertificate) +
+                "<key>HostID</key><string>$hostId</string>" +
+                data("RootCertificate", rootCertificate) +
+                "<key>SystemBUID</key><string>$systemBuid</string>" +
+                "</dict>"
+        }
+    }
+
+    private fun createRecord(devicePublicKey: PublicKey, fingerprint: String): StoredRecord {
+        if (Security.getProvider("BC") == null) Security.addProvider(BouncyCastleProvider())
+        val generator = KeyPairGenerator.getInstance("RSA")
+        generator.initialize(2048, SecureRandom())
+        val rootPair = generator.generateKeyPair()
+        val hostPair = generator.generateKeyPair()
+
+        val now = System.currentTimeMillis()
+        val notBefore = Date(now - 24L * 60L * 60L * 1000L)
+        val notAfter = Date(now + 10L * 365L * 24L * 60L * 60L * 1000L)
+        val rootName = X500Name("CN=DroidTools Pairing Root")
+        val hostName = X500Name("CN=DroidTools Host")
+        val deviceName = X500Name("CN=Apple Device")
+
+        fun certificate(issuer: X500Name, subject: X500Name, publicKey: PublicKey,
+                        signingKey: java.security.PrivateKey, serial: BigInteger): X509Certificate {
+            val builder = JcaX509v3CertificateBuilder(
+                issuer, serial, notBefore, notAfter, subject, publicKey
+            )
+            val signer = JcaContentSignerBuilder("SHA256withRSA")
+                .setProvider("BC").build(signingKey)
+            return JcaX509CertificateConverter().setProvider("BC")
+                .getCertificate(builder.build(signer))
+        }
+
+        val rootCert = certificate(rootName, rootName, rootPair.public, rootPair.private, BigInteger("1"))
+        val hostCert = certificate(rootName, hostName, hostPair.public, rootPair.private, BigInteger("2"))
+        val deviceCert = certificate(rootName, deviceName, devicePublicKey, rootPair.private, BigInteger("3"))
+
+        return StoredRecord(
+            deviceKeyFingerprint = fingerprint,
+            hostId = UUID.randomUUID().toString().uppercase(),
+            systemBuid = UUID.randomUUID().toString().uppercase(),
+            rootPrivateKey = rootPair.private.encoded,
+            hostPrivateKey = hostPair.private.encoded,
+            rootCertificate = rootCert.encoded,
+            hostCertificate = hostCert.encoded,
+            deviceCertificate = deviceCert.encoded
+        )
+    }
+
+    private fun encode(record: StoredRecord): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeUTF(record.deviceKeyFingerprint)
+            out.writeUTF(record.hostId)
+            out.writeUTF(record.systemBuid)
+            listOf(record.rootPrivateKey, record.hostPrivateKey, record.rootCertificate,
+                record.hostCertificate, record.deviceCertificate).forEach {
+                out.writeInt(it.size)
+                out.write(it)
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    private fun decode(bytes: ByteArray): StoredRecord {
+        DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            fun readBytes(): ByteArray {
+                val size = input.readInt()
+                require(size in 1..65536) { "Некорректный размер PairRecord" }
+                return ByteArray(size).also(input::readFully)
+            }
+            return StoredRecord(
+                input.readUTF(), input.readUTF(), input.readUTF(),
+                readBytes(), readBytes(), readBytes(), readBytes(), readBytes()
+            )
+        }
+    }
+
+    private fun encryptRecord(record: StoredRecord): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateAesKey())
+        val encrypted = cipher.doFinal(encode(record))
+        val combined = cipher.iv + encrypted
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decryptRecord(value: String): StoredRecord? = try {
+        val combined = Base64.decode(value, Base64.DEFAULT)
+        require(combined.size > 12)
+        val iv = combined.copyOfRange(0, 12)
+        val encrypted = combined.copyOfRange(12, combined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(128, iv))
+        decode(cipher.doFinal(encrypted))
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun getOrCreateAesKey(): SecretKey {
+        val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+}
