@@ -1795,7 +1795,7 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
                                      uint8_t endpoint_in, uint8_t endpoint_out,
                                      uint16_t *peer_mux_tx, uint16_t source_port,
                                      uint16_t lockdown_port, uint32_t *send_seq,
-                                     uint32_t *recv_next, uint16_t first_packet_id,
+                                     uint32_t *recv_next, uint16_t *next_packet_id,
                                      const char *pair_record_dict) {
     /*
      * A saved PairRecord normally means this host is already trusted.
@@ -1804,10 +1804,13 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
      * Only start a new Pair flow when ValidatePair says the saved record is
      * not valid for this device.
      */
+    if (!next_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
+    uint16_t validate_packet_id = *next_packet_id;
     int rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
                                      peer_mux_tx, source_port, lockdown_port,
-                                     send_seq, recv_next, first_packet_id,
+                                     send_seq, recv_next, validate_packet_id,
                                      pair_record_dict, "ValidatePair");
+    *next_packet_id = (uint16_t)(validate_packet_id + 2U);
     if (rc == 0) {
         fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
         return 0;
@@ -1829,11 +1832,12 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
     const unsigned int max_pair_wait_seconds = 90;
     unsigned int attempt = 0;
     for (; attempt < max_pair_wait_seconds; ++attempt) {
-        uint16_t pair_packet_id = (uint16_t)(first_packet_id + (attempt + 1U) * 2U);
+        uint16_t pair_packet_id = *next_packet_id;
         rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
                                      peer_mux_tx, source_port, lockdown_port,
                                      send_seq, recv_next, pair_packet_id,
                                      pair_record_dict, "Pair");
+        *next_packet_id = (uint16_t)(pair_packet_id + 2U);
         if (rc == 0) {
             fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED attempts=%u\n", attempt + 1U);
             return 0;
@@ -2205,10 +2209,11 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=PAIR_RECORD_INVALID\n", device_action);
             return -31;
         }
+        uint16_t next_action_mux_packet_id = 7;
         int pair_rc = lockdown_pair_with_record(
             handle, endpoint_in, endpoint_out, &peer_mux_tx,
             source_port, lockdown_port, &send_seq, &recv_next,
-            7, action_pair_record
+            &next_action_mux_packet_id, action_pair_record
         );
         fprintf(stdout, "DEVICE_ACTION_PAIR_VALIDATION_RESULT=%d\n", pair_rc);
         int action_rc = pair_rc;
@@ -2217,7 +2222,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             int session_rc = lockdown_start_session(
                 handle, endpoint_in, endpoint_out, &peer_mux_tx,
                 source_port, lockdown_port, &send_seq, &recv_next,
-                200, action_pair_record, &session_ssl_required
+                next_action_mux_packet_id, action_pair_record, &session_ssl_required
             );
             fprintf(stdout,
                     "DEVICE_ACTION_LOCKDOWN_SESSION_RESULT rc=%d ssl_required=%d\n",
@@ -2227,17 +2232,19 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                         device_action, session_rc);
                 action_rc = session_rc;
             } else if (session_ssl_required) {
+                next_action_mux_packet_id = (uint16_t)(next_action_mux_packet_id + 2U);
                 struct lockdown_tls_session lockdown_tls;
                 int tls_rc = lockdown_tls_enable(
                     &lockdown_tls, handle, endpoint_in, endpoint_out,
                     &peer_mux_tx, source_port, lockdown_port,
-                    &send_seq, &recv_next, 202, tls_credentials_path
+                    &send_seq, &recv_next, next_action_mux_packet_id, tls_credentials_path
                 );
                 if (tls_rc == 0) {
+                    next_action_mux_packet_id = lockdown_tls.transport.next_mux_packet_id;
                     action_rc = perform_lockdown_device_action(
                         handle, endpoint_in, endpoint_out, &peer_mux_tx,
                         source_port, lockdown_port, &send_seq, &recv_next,
-                        202, device_action, tls_credentials_path,
+                        &next_action_mux_packet_id, device_action, tls_credentials_path,
                         1, &lockdown_tls
                     );
                     (void)mbedtls_ssl_close_notify(&lockdown_tls.ssl);
@@ -2251,7 +2258,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 action_rc = perform_lockdown_device_action(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx,
                     source_port, lockdown_port, &send_seq, &recv_next,
-                    202, device_action, tls_credentials_path,
+                    &next_action_mux_packet_id, device_action, tls_credentials_path,
                     0, NULL
                 );
             }
@@ -2333,13 +2340,14 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         if (!pair_record_dict) {
             fprintf(stdout, "LOCKDOWN_PAIR_RECORD_FILE_INVALID\n");
         } else {
+            uint16_t pair_first_packet_id = next_packet_id;
             int pair_rc = lockdown_pair_with_record(
                 handle, endpoint_in, endpoint_out, &peer_mux_tx,
                 source_port, lockdown_port, &send_seq, &recv_next,
-                next_packet_id, pair_record_dict
+                &next_packet_id, pair_record_dict
             );
-            fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u after_getvalue_next=%u\n",
-                    next_packet_id, next_packet_id);
+            fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u next_tx=%u\n",
+                    pair_first_packet_id, next_packet_id);
             fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=%d\n", pair_rc);
 
             /* If the user accepted the trust prompt and Pair succeeded, run
@@ -2349,7 +2357,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 next_packet_id = lockdown_probe_known_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx,
                     source_port, lockdown_port, &send_seq, &recv_next,
-                    (uint16_t)(next_packet_id + 2)
+                    next_packet_id
                 );
                 int post_pair_all_rc = lockdown_get_dictionary_values(
                     handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
