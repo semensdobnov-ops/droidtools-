@@ -414,7 +414,7 @@ class MainActivity : Activity() {
                 )
             }
         }, spacedButtonParams())
-        page.addView(actionButton("Перевести в DFU", false).apply {
+        page.addView(actionButton("Войти в DFU · пошагово", false).apply {
             setOnClickListener { showDfuInstructions() }
         }, spacedButtonParams())
 
