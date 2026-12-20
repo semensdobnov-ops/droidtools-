@@ -11,8 +11,8 @@ android {
         applicationId = "com.droidtools.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "0.9.5"
+        versionCode = 60
+        versionName = "0.9.6"
     }
 
     signingConfigs {
