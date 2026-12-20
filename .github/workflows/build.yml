@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: droidtools-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.9.1-Signed-APK
+          name: DroidTools-0.9.2-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.1
-          name: DroidTools 0.9.1
-          body: "DroidTools 0.9.1. Fixes Lockdown PairRecord serialization: sends DeviceCertificate, HostCertificate, RootCertificate, HostID and SystemBUID only; HostPrivateKey and RootPrivateKey remain encrypted locally and are never sent to iPhone. Pair/ValidatePair is still under device testing; StartSession, TLS and protected field retrieval remain next steps. Signed with the persistent DroidTools signing key."
+          tag_name: v0.9.2
+          name: DroidTools 0.9.2
+          body: "DroidTools 0.9.2. Improves Android USB configuration switching: forcibly attempts interface driver detachment for current and target configurations, logs each result, retries SET_CONFIGURATION once after LIBUSB_ERROR_BUSY, and reports when the failure occurs before usbmux/Lockdown. Keeps Lockdown PairRecord private keys local. Pair/ValidatePair, StartSession and TLS still require validation on a real iPhone. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
