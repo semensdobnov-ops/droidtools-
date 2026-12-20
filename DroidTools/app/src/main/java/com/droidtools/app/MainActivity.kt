@@ -94,7 +94,12 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(usbReceiver, filter)
         }
-        scanUsb()
+        // USB enumeration is refreshed from onResume.
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::usbManager.isInitialized) scanUsb()
     }
 
     private fun buildUi() {
@@ -370,7 +375,7 @@ class MainActivity : Activity() {
         val toolsHeading = sectionTitle("Инструменты", "TOOLS")
         page.addView(toolsHeading)
         toolsTarget = toolsHeading
-        val primaryAction = actionButton("Найти устройство Apple через USB", true).apply { setOnClickListener { readIphoneInfo() } }
+        val primaryAction = actionButton("Найти устройство Apple через USB", true).apply { setOnClickListener { scanUsb() } }
         page.addView(primaryAction, matchWrap())
         probeButton = actionButton("Проверить USB-интерфейс", false).apply {
             isEnabled = false
