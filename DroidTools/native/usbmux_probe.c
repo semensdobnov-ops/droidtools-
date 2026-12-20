@@ -1624,7 +1624,7 @@ static int perform_lockdown_device_action(
     int rc = mux_tcp_connect(
         handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
         service_source_port, (uint16_t)service_port,
-        (uint16_t)(packet_id + 8U), &service_send_seq, &service_recv_next);
+        1, &service_send_seq, &service_recv_next);
     if (rc != 0) {
         fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_tcp code=%d\n", action, rc);
         return rc;
@@ -1644,7 +1644,7 @@ static int perform_lockdown_device_action(
             &service_tls, handle, endpoint_in, endpoint_out,
             &service_peer_mux_tx, service_source_port, (uint16_t)service_port,
             &service_send_seq, &service_recv_next,
-            (uint16_t)(packet_id + 10U), tls_credentials_path);
+            4, tls_credentials_path);
         if (rc == 0) {
             rc = lockdown_exchange_xml_tls(&service_tls.ssl, action_request,
                                            response, sizeof(response));
@@ -1673,7 +1673,7 @@ static int perform_lockdown_device_action(
         handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
         service_source_port, (uint16_t)service_port,
         &service_send_seq, &service_recv_next,
-        (uint16_t)(packet_id + 10U), action_request, response, sizeof(response));
+        3, action_request, response, sizeof(response));
     if (rc != 0) {
         fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_exchange code=%d\n",
                 action, rc);
