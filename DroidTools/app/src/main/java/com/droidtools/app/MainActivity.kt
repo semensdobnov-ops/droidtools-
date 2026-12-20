@@ -98,6 +98,10 @@ class MainActivity : Activity() {
         window.navigationBarColor = pageColor
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        lateinit var scrollContainer: ScrollView
+        var overviewTarget: View? = null
+        var deviceTarget: View? = null
+        var toolsTarget: View? = null
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(34))
@@ -161,6 +165,38 @@ class MainActivity : Activity() {
             }
         })
         page.addView(header)
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = rounded(if (darkTheme) Color.rgb(27, 31, 49) else Color.rgb(231, 235, 247), 16)
+        }
+        fun navigationItem(label: String, target: () -> View?): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                setTextColor(if (darkTheme) Color.rgb(226, 231, 255) else Color.rgb(54, 65, 103))
+                background = RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(35, 105, 125, 230)),
+                    rounded(if (label == "Обзор") Color.argb(45, 93, 113, 226) else Color.TRANSPARENT, 12),
+                    null
+                )
+                setOnClickListener {
+                    target()?.let { anchor ->
+                        scrollContainer.post { scrollContainer.smoothScrollTo(0, anchor.top) }
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                }
+            }
+        navigation.addView(navigationItem("Обзор") { overviewTarget })
+        navigation.addView(navigationItem("Устройство") { deviceTarget })
+        navigation.addView(navigationItem("Инструменты") { toolsTarget })
+        page.addView(navigation, matchWrap().apply { bottomMargin = dp(8) })
         page.addView(TextView(this).apply {
             text = "Устройство"
             textSize = 29f
@@ -219,6 +255,7 @@ class MainActivity : Activity() {
         }
         hero.addView(status)
         page.addView(hero, matchWrap())
+        overviewTarget = hero
         page.addView(sectionTitle("Сведения об устройстве", "DEVICE DETAILS"))
         val infoCard = panel()
         val infoHeader = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -268,8 +305,12 @@ class MainActivity : Activity() {
         }
         infoCard.addView(logToggle, matchWrap())
         page.addView(infoCard, matchWrap())
-        page.addView(sectionTitle("Инструменты", "TOOLS"))
-        page.addView(actionButton("Найти iPhone через USB", true).apply { setOnClickListener { readIphoneInfo() } }, matchWrap())
+        deviceTarget = infoCard
+        val toolsHeading = sectionTitle("Инструменты", "TOOLS")
+        page.addView(toolsHeading)
+        toolsTarget = toolsHeading
+        val primaryAction = actionButton("Найти iPhone через USB", true).apply { setOnClickListener { readIphoneInfo() } }
+        page.addView(primaryAction, matchWrap())
         probeButton = actionButton("Проверить USB-интерфейс", false).apply {
             isEnabled = false
             alpha = 0.55f
@@ -286,14 +327,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
         })
-        val scroll = ScrollView(this).apply {
+        scrollContainer = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(page)
             isVerticalScrollBarEnabled = false
         }
-        setContentView(scroll)
+        setContentView(scrollContainer)
         animateEntrance(page)
     }
 
