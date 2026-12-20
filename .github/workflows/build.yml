@@ -25,6 +25,26 @@ jobs:
         with:
           packages: ndk;27.2.12479018
 
+      - name: Build ARM64 mbedTLS
+        run: |
+          git clone --depth 1 --branch v3.6.4 https://github.com/Mbed-TLS/mbedtls.git DroidTools/native/mbedtls
+          cmake -S DroidTools/native/mbedtls -B DroidTools/native/mbedtls-build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DENABLE_PROGRAMS=OFF \
+            -DENABLE_TESTING=OFF \
+            -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
+            -DUSE_STATIC_MBEDTLS_LIBRARY=ON
+          cmake --build DroidTools/native/mbedtls-build --config Release --parallel
+          test -s DroidTools/native/mbedtls-build/library/libmbedcrypto.a
+          test -s DroidTools/native/mbedtls-build/library/libmbedx509.a
+          test -s DroidTools/native/mbedtls-build/library/libmbedtls.a
+          mkdir -p DroidTools/app/src/main/assets/native
+          cp DroidTools/native/mbedtls/LICENSE DroidTools/app/src/main/assets/native/LICENSE-MBEDTLS.txt
+
       - name: Build ARM64 libusb helper
         run: |
           git clone --depth 1 --branch v1.0.30 https://github.com/libusb/libusb.git DroidTools/native/libusb
@@ -67,16 +87,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.10.5-Signed-APK
+          name: DroidTools-0.10.6-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.10.5
-          name: DroidTools 0.10.5
-          body: "DroidTools 0.10.5. Fixes Lockdown pairing: treats PairingDialogResponsePending as an intermediate state and repeats the identical Pair request for up to 90 seconds while the iPad trust prompt is awaiting a decision. Explicitly distinguishes user denial and passcode-required responses, and shows actionable pairing states in the device summary. Adds an offline iPhone/iPad ProductType database, human-readable iPad 10th-generation labels and A-numbers, and broader battery fallback keys. After successful pairing, probes individual Lockdown keys even when the broad dictionary succeeds and repeats probes after a non-TLS session. Reports Pair, StartSession and TLS state. Fails closed when EnableSessionSSL is missing or invalid. Parses plist string, integer, real, date and boolean values; reports binary/container values by type. Separates front DeviceColor from rear DeviceEnclosureColor and shows raw Apple enum codes rather than inventing colour names. Retains large-plist receive limits and diagnostic logging. Some values remain unavailable until trusted pairing and any required TLS channel are established. Signed with the persistent DroidTools signing key."
+          tag_name: v0.10.6
+          name: DroidTools 0.10.6
+          body: "DroidTools 0.10.6. Adds mbedTLS 3.6.4 to the Android ARM64 native helper. After successful Lockdown StartSession with EnableSessionSSL=true, the helper establishes a TLS client session using RootCertificate and RootPrivateKey from the encrypted Android PairRecord, keeps the TLS credentials out of Pair requests and logs, then performs Lockdown GetValue, battery, disk-usage and 45 individual key probes inside the encrypted session. Reports TLS handshake success/failure with negotiated protocol and cipher; never sends these post-session requests in plaintext. Includes temporary credential-file cleanup and preserves the existing pairing diagnostics, iPad model names, and raw Apple device-color enums. Some values may remain unavailable because the device or iPadOS does not expose them. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
