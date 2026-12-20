@@ -1064,45 +1064,128 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
         goto cleanup;
     }
 
-    while (!state.done) {
-        struct timeval timeout = {0, 100000};
-        rc = libusb_handle_events_timeout_completed(context, &timeout, &state.done);
-        if (rc != 0 && rc != LIBUSB_ERROR_INTERRUPTED) {
-            print_libusb_error("libusb_handle_events", rc);
-            break;
+    uint32_t major = 0, minor = 0;
+    int version_found = 0;
+    int skipped_control_frames = 0;
+
+    // Modern iPhones can send a MUX_PROTO_CONTROL notification before the
+    // MUX_PROTO_VERSION reply. It is an ordinary usbmux frame, not a bad
+    // version packet. Match usbmuxd's state machine: consume control frames
+    // and keep waiting for protocol 0 (VERSION).
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        while (!state.done) {
+            struct timeval timeout = {0, 100000};
+            rc = libusb_handle_events_timeout_completed(context, &timeout, &state.done);
+            if (rc != 0 && rc != LIBUSB_ERROR_INTERRUPTED) {
+                print_libusb_error("libusb_handle_events during VERSION", rc);
+                break;
+            }
         }
+
+        if (!state.done || state.status != LIBUSB_TRANSFER_COMPLETED) {
+            fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d after_skipped_control=%d\\n",
+                    state.status, state.actual_length, skipped_control_frames);
+            cancel_rx_and_wait(context, rx, &state);
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_TIMEOUT;
+            goto cleanup;
+        }
+
+        int received = state.actual_length;
+        if (received < 8) {
+            fprintf(stderr, "USBMUX_SHORT_HEADER bytes=%d\\n", received);
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_IO;
+            goto cleanup;
+        }
+
+        uint32_t protocol = get_be32(rx_buffer);
+        uint32_t packet_length = get_be32(rx_buffer + 4);
+
+        if (packet_length < 8 || packet_length > (uint32_t)received) {
+            fprintf(stderr,
+                    "USBMUX_BAD_FRAME_LENGTH protocol=%u declared=%u received=%d\\n",
+                    protocol, packet_length, received);
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_IO;
+            goto cleanup;
+        }
+
+        if (protocol == 1) { /* MUX_PROTO_CONTROL */
+            ++skipped_control_frames;
+            fprintf(stdout,
+                    "USBMUX_PRE_VERSION_CONTROL_SKIPPED length=%u bytes=%d prefix=",
+                    packet_length, received);
+            for (int i = 0; i < received && i < 20; ++i)
+                fprintf(stdout, "%02x", rx_buffer[i]);
+            fprintf(stdout, "\\n");
+            fflush(stdout);
+
+            state.done = 0;
+            state.status = LIBUSB_TRANSFER_ERROR;
+            state.actual_length = 0;
+            memset(rx_buffer, 0, RX_CAPACITY);
+            libusb_fill_bulk_transfer(rx, handle, ep_in, rx_buffer, RX_CAPACITY,
+                                      rx_complete, &state, 7000);
+            rc = libusb_submit_transfer(rx);
+            if (rc != 0) {
+                print_libusb_error("re-arm USB receive after control frame", rc);
+                libusb_release_interface(handle, interface_number);
+                goto cleanup;
+            }
+            continue;
+        }
+
+        if (protocol != 0) {
+            fprintf(stderr,
+                    "USBMUX_UNEXPECTED_PRE_VERSION_PROTOCOL protocol=%u length=%u bytes=%d\\n",
+                    protocol, packet_length, received);
+            for (int i = 0; i < received && i < 32; ++i)
+                fprintf(stderr, "%02x", rx_buffer[i]);
+            fprintf(stderr, "\\n");
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_IO;
+            goto cleanup;
+        }
+
+        if (packet_length < 20 || received < 20) {
+            fprintf(stderr,
+                    "USBMUX_SHORT_VERSION_REPLY length=%u bytes=%d\\n",
+                    packet_length, received);
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_IO;
+            goto cleanup;
+        }
+
+        major = get_be32(rx_buffer + 8);
+        minor = get_be32(rx_buffer + 12);
+        if (major != 1 && major != 2) {
+            fprintf(stderr,
+                    "USBMUX_BAD_VERSION major=%u minor=%u protocol=%u length=%u bytes=%d\\n",
+                    major, minor, protocol, packet_length, received);
+            libusb_release_interface(handle, interface_number);
+            rc = LIBUSB_ERROR_IO;
+            goto cleanup;
+        }
+
+        version_found = 1;
+        break;
     }
-    if (!state.done || state.status != LIBUSB_TRANSFER_COMPLETED) {
-        fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d\n", state.status, state.actual_length);
+
+    if (!version_found) {
+        fprintf(stderr,
+                "USBMUX_VERSION_REPLY_NOT_FOUND skipped_control_frames=%d\\n",
+                skipped_control_frames);
         cancel_rx_and_wait(context, rx, &state);
         libusb_release_interface(handle, interface_number);
         rc = LIBUSB_ERROR_TIMEOUT;
         goto cleanup;
     }
 
-    if (state.actual_length < 20) {
-        fprintf(stderr, "USBMUX_SHORT_REPLY bytes=%d expected_at_least=20\n", state.actual_length);
-        libusb_release_interface(handle, interface_number);
-        rc = LIBUSB_ERROR_IO;
-        goto cleanup;
-    }
-
-    uint32_t protocol = ((uint32_t)rx_buffer[0] << 24) | ((uint32_t)rx_buffer[1] << 16) |
-                        ((uint32_t)rx_buffer[2] << 8) | rx_buffer[3];
-    uint32_t packet_length = ((uint32_t)rx_buffer[4] << 24) | ((uint32_t)rx_buffer[5] << 16) |
-                             ((uint32_t)rx_buffer[6] << 8) | rx_buffer[7];
-    uint32_t major = ((uint32_t)rx_buffer[8] << 24) | ((uint32_t)rx_buffer[9] << 16) |
-                     ((uint32_t)rx_buffer[10] << 8) | rx_buffer[11];
-    uint32_t minor = ((uint32_t)rx_buffer[12] << 24) | ((uint32_t)rx_buffer[13] << 16) |
-                     ((uint32_t)rx_buffer[14] << 8) | rx_buffer[15];
-
-    if (protocol != 0 || packet_length < 20 || major < 1 || major > 2) {
-        fprintf(stderr, "USBMUX_BAD_VERSION protocol=%u packet_length=%u major=%u minor=%u bytes=%d\n",
-                protocol, packet_length, major, minor, state.actual_length);
-        libusb_release_interface(handle, interface_number);
-        rc = LIBUSB_ERROR_IO;
-        goto cleanup;
-    }
+    fprintf(stdout,
+            "USBMUX_VERSION_REPLY_OK version=%u.%u skipped_control_frames=%d\\n",
+            major, minor, skipped_control_frames);
+    fflush(stdout);
 
     if (major >= 2) {
         unsigned char setup[17] = {
