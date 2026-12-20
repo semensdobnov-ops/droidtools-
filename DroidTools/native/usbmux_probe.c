@@ -332,10 +332,239 @@ static int lockdown_get_value(libusb_device_handle *handle,
     return 1;
 }
 
+
+/* Send an arbitrary length-prefixed Lockdown plist and collect one response. */
+static int lockdown_exchange_xml(libusb_device_handle *handle,
+                                 uint8_t endpoint_in, uint8_t endpoint_out,
+                                 uint16_t *peer_mux_tx, uint16_t source_port,
+                                 uint16_t lockdown_port, uint32_t *send_seq,
+                                 uint32_t *recv_next, uint16_t packet_id,
+                                 const char *plist_xml,
+                                 char *out, size_t out_capacity) {
+    if (!plist_xml || !out || out_capacity < 2) return LIBUSB_ERROR_INVALID_PARAM;
+    size_t plist_length = strlen(plist_xml);
+    if (plist_length == 0 || plist_length > 32768) return LIBUSB_ERROR_INVALID_PARAM;
+    uint32_t payload_length = (uint32_t)plist_length + 4;
+    uint32_t mux_length = 36 + payload_length;
+    unsigned char *packet = (unsigned char *)calloc(1, mux_length);
+    if (!packet) return LIBUSB_ERROR_NO_MEM;
+
+    put_be32(packet, 6);
+    put_be32(packet + 4, mux_length);
+    put_be32(packet + 8, 0xfeedface);
+    put_be16(packet + 12, packet_id);
+    put_be16(packet + 14, *peer_mux_tx);
+    put_be16(packet + 16, source_port);
+    put_be16(packet + 18, lockdown_port);
+    put_be32(packet + 20, *send_seq);
+    put_be32(packet + 24, *recv_next);
+    packet[28] = 0x50;
+    packet[29] = 0x10;
+    put_be16(packet + 30, 0x0200);
+    put_be32(packet + 36, (uint32_t)plist_length);
+    memcpy(packet + 40, plist_xml, plist_length);
+
+    int rc = send_packet(handle, endpoint_out, packet, (int)mux_length);
+    free(packet);
+    if (rc != 0) return rc;
+    *send_seq += payload_length;
+
+    unsigned char stream[32768];
+    unsigned char response[RX_CAPACITY];
+    size_t stream_length = 0;
+    uint32_t expected_length = 0;
+
+    for (int attempt = 0; attempt < 24; ++attempt) {
+        int transferred = 0;
+        rc = read_mux_tcp_packet(handle, endpoint_in, response,
+                                 (int)sizeof(response), &transferred,
+                                 "read Lockdown plist response");
+        if (rc != 0) return rc;
+        if (transferred < 36 || get_be32(response) != 6 ||
+            get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
+
+        uint32_t packet_length = get_be32(response + 4);
+        uint8_t tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+        if (tcp_header_length < 20 ||
+            packet_length < (uint32_t)(16 + tcp_header_length) ||
+            packet_length > (uint32_t)transferred) return LIBUSB_ERROR_IO;
+
+        *peer_mux_tx = get_be16(response + 12);
+        uint32_t peer_seq = get_be32(response + 20);
+        uint8_t flags = response[29];
+        size_t payload_offset = 16 + tcp_header_length;
+        size_t count = packet_length - payload_offset;
+
+        if (flags & 0x04) {
+            fprintf(stdout, "LOCKDOWN_PAIR_TCP_RESET\n");
+            return LIBUSB_ERROR_PIPE;
+        }
+        if (count > 0) {
+            if (peer_seq != *recv_next || stream_length + count > sizeof(stream))
+                return LIBUSB_ERROR_IO;
+            memcpy(stream + stream_length, response + payload_offset, count);
+            stream_length += count;
+            *recv_next += (uint32_t)count;
+
+            rc = send_mux_tcp(handle, endpoint_out, (uint16_t)(packet_id + 1),
+                              *peer_mux_tx, source_port, lockdown_port,
+                              *send_seq, *recv_next, 0x10);
+            if (rc != 0) return rc;
+
+            if (stream_length >= 4 && expected_length == 0) {
+                expected_length = get_be32(stream);
+                if (expected_length == 0 || expected_length > sizeof(stream) - 4)
+                    return LIBUSB_ERROR_IO;
+            }
+            if (expected_length > 0 &&
+                stream_length >= (size_t)expected_length + 4) break;
+        }
+        if (flags & 0x01) {
+            *recv_next += 1;
+            send_mux_tcp(handle, endpoint_out, (uint16_t)(packet_id + 2),
+                         *peer_mux_tx, source_port, lockdown_port,
+                         *send_seq, *recv_next, 0x10);
+            break;
+        }
+    }
+
+    if (expected_length == 0 ||
+        stream_length < (size_t)expected_length + 4) return LIBUSB_ERROR_TIMEOUT;
+    if ((size_t)expected_length + 1 > out_capacity) return LIBUSB_ERROR_OVERFLOW;
+    memcpy(out, stream + 4, expected_length);
+    out[expected_length] = '\0';
+    return 0;
+}
+
+static int lockdown_response_success(const char *xml) {
+    const char *result_key = strstr(xml, "<key>Result</key>");
+    if (!result_key) return 0;
+    const char *result_value = strstr(result_key, "<string>");
+    if (!result_value) return 0;
+    result_value += 8;
+    return strncmp(result_value, "Success", 7) == 0;
+}
+
+static void lockdown_log_error(const char *prefix, const char *xml) {
+    const char *error_key = strstr(xml, "<key>Error</key>");
+    const char *error_value = error_key ? strstr(error_key, "<string>") : NULL;
+    if (error_value) {
+        error_value += 8;
+        const char *end = strstr(error_value, "</string>");
+        if (end) {
+            fprintf(stdout, "%s error=%.*s\n", prefix, (int)(end - error_value), error_value);
+            return;
+        }
+    }
+    fprintf(stdout, "%s response=not-success\n", prefix);
+}
+
+static int lockdown_send_pair_verb(libusb_device_handle *handle,
+                                   uint8_t endpoint_in, uint8_t endpoint_out,
+                                   uint16_t *peer_mux_tx, uint16_t source_port,
+                                   uint16_t lockdown_port, uint32_t *send_seq,
+                                   uint32_t *recv_next, uint16_t packet_id,
+                                   const char *pair_record_dict,
+                                   const char *verb) {
+    const char *prefix =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>";
+    const char *middle =
+        "</string><key>ProtocolVersion</key><string>2</string>"
+        "<key>PairRecord</key>";
+    const char *suffix =
+        "<key>PairingOptions</key><dict>"
+        "<key>ExtendedPairingErrors</key><true/>"
+        "</dict></dict></plist>";
+    size_t request_length = strlen(prefix) + strlen(verb) + strlen(middle) +
+                            strlen(pair_record_dict) + strlen(suffix);
+    char *request = (char *)malloc(request_length + 1);
+    if (!request) return LIBUSB_ERROR_NO_MEM;
+    snprintf(request, request_length + 1, "%s%s%s%s%s",
+             prefix, verb, middle, pair_record_dict, suffix);
+
+    char response[32768];
+    int rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out,
+                                   peer_mux_tx, source_port, lockdown_port,
+                                   send_seq, recv_next, packet_id,
+                                   request, response, sizeof(response));
+    free(request);
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_%s_TRANSPORT_ERROR=%d\n", verb, rc);
+        return rc;
+    }
+
+    if (lockdown_response_success(response)) {
+        fprintf(stdout, "LOCKDOWN_%s_OK\n", verb);
+        return 0;
+    }
+    lockdown_log_error(verb[0] == 'P' && verb[1] == 'a' ? "LOCKDOWN_PAIR" :
+                       "LOCKDOWN_VALIDATEPAIR", response);
+    return 1;
+}
+
+static int lockdown_pair_with_record(libusb_device_handle *handle,
+                                     uint8_t endpoint_in, uint8_t endpoint_out,
+                                     uint16_t *peer_mux_tx, uint16_t source_port,
+                                     uint16_t lockdown_port, uint32_t *send_seq,
+                                     uint32_t *recv_next, uint16_t first_packet_id,
+                                     const char *pair_record_dict) {
+    int rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
+                                     peer_mux_tx, source_port, lockdown_port,
+                                     send_seq, recv_next, first_packet_id,
+                                     pair_record_dict, "ValidatePair");
+    if (rc == 0) {
+        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
+        return 0;
+    }
+
+    fprintf(stdout, "LOCKDOWN_PAIR_REQUEST_SENT\n");
+    rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
+                                 peer_mux_tx, source_port, lockdown_port,
+                                 send_seq, recv_next, (uint16_t)(first_packet_id + 2),
+                                 pair_record_dict, "Pair");
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_PAIR_FAILED\n");
+        return rc;
+    }
+
+    rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
+                                 peer_mux_tx, source_port, lockdown_port,
+                                 send_seq, recv_next, (uint16_t)(first_packet_id + 4),
+                                 pair_record_dict, "ValidatePair");
+    if (rc == 0) fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED\n");
+    else fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_FAILED\n");
+    return rc;
+}
+
+static char *read_pair_record_dict(const char *path) {
+    if (!path || !*path) return NULL;
+    FILE *file = fopen(path, "rb");
+    if (!file) return NULL;
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return NULL; }
+    long length = ftell(file);
+    if (length <= 0 || length > 24000) { fclose(file); return NULL; }
+    rewind(file);
+    char *content = (char *)malloc((size_t)length + 1);
+    if (!content) { fclose(file); return NULL; }
+    size_t got = fread(content, 1, (size_t)length, file);
+    fclose(file);
+    if (got != (size_t)length) { free(content); return NULL; }
+    content[got] = '\0';
+    if (!strstr(content, "<dict>") || !strstr(content, "</dict>")) {
+        free(content);
+        return NULL;
+    }
+    return content;
+}
+
 /* Exchange a first Lockdown plist request over the usbmux TCP stream.
  * This deliberately stops before Pair/ValidatePair and TLS. */
 static int probe_lockdown_tcp(libusb_device_handle *handle,
-                              uint8_t endpoint_in, uint8_t endpoint_out) {
+                              uint8_t endpoint_in, uint8_t endpoint_out,
+                              const char *pair_record_path) {
     const uint16_t source_port = 0xC350;
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
@@ -650,12 +879,27 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         next_packet_id += 2;
     }
 
-    send_mux_tcp(handle, endpoint_out, next_packet_id, peer_mux_tx,
+    if (pair_record_path && pair_record_path[0]) {
+        char *pair_record_dict = read_pair_record_dict(pair_record_path);
+        if (!pair_record_dict) {
+            fprintf(stdout, "LOCKDOWN_PAIR_RECORD_FILE_INVALID\n");
+        } else {
+            int pair_rc = lockdown_pair_with_record(
+                handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                source_port, lockdown_port, &send_seq, &recv_next,
+                (uint16_t)(next_packet_id + 2), pair_record_dict
+            );
+            fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=%d\n", pair_rc);
+            free(pair_record_dict);
+        }
+    }
+
+    send_mux_tcp(handle, endpoint_out, (uint16_t)(next_packet_id + 16), peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
 
-static int run_probe(uint8_t bus, uint8_t address) {
+static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path) {
     libusb_context *context = NULL;
     libusb_device **devices = NULL;
     libusb_device_handle *handle = NULL;
@@ -837,7 +1081,7 @@ static int run_probe(uint8_t bus, uint8_t address) {
         rc = send_packet(handle, ep_out, setup, sizeof(setup));
         if (rc != 0) print_libusb_error("send usbmux SETUP", rc);
         else {
-            int lockdown_rc = probe_lockdown_tcp(handle, ep_in, ep_out);
+            int lockdown_rc = probe_lockdown_tcp(handle, ep_in, ep_out, pair_record_path);
             fprintf(stdout, "LOCKDOWN_TCP_PROBE_RESULT=%d\n", lockdown_rc);
         }
     }
@@ -858,8 +1102,8 @@ cleanup:
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS\n");
+    if (argc != 3 && argc != 4) {
+        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE]\n");
         return 2;
     }
     char *end = NULL;
@@ -867,5 +1111,5 @@ int main(int argc, char **argv) {
     if (!end || *end || bus < 0 || bus > 255) return 2;
     long address = strtol(argv[2], &end, 10);
     if (!end || *end || address < 0 || address > 255) return 2;
-    return run_probe((uint8_t)bus, (uint8_t)address);
+    return run_probe((uint8_t)bus, (uint8_t)address, argc == 4 ? argv[3] : NULL);
 }
