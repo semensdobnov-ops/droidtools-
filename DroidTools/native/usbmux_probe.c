@@ -951,7 +951,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 source_port, lockdown_port, &send_seq, &recv_next,
                 next_packet_id, pair_record_dict
             );
-            fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u after_getvalue_next=%u\\n",
+            fprintf(stdout, "LOCKDOWN_PAIR_MUX_SEQUENCE first_tx=%u after_getvalue_next=%u\n",
                     next_packet_id, next_packet_id);
             fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=%d\n", pair_rc);
             free(pair_record_dict);
@@ -961,7 +961,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     // The device handle is closed immediately after this probe. Do not send
     // a synthetic FIN with a guessed mux TX sequence; it can advance the
     // USBMux v2 sequence beyond the next expected value.
-    fprintf(stdout, "LOCKDOWN_TCP_CLOSE_ON_USB_RELEASE\\n");
+    fprintf(stdout, "LOCKDOWN_TCP_CLOSE_ON_USB_RELEASE\n");
     return 0;
 }
 
