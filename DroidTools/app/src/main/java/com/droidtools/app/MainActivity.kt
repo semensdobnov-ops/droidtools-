@@ -864,11 +864,16 @@ class MainActivity : Activity() {
         val version = value("ProductVersion") ?: "Не получена"
         val serial = value("SerialNumber") ?: "Недоступен до pairing"
         val imei = value("InternationalMobileEquipmentIdentity") ?: "Не получен"
-        val battery = value("BatteryCurrentCapacity")?.let { "$it%" } ?: "Не получено"
-        val color = value("DeviceColor") ?: value("DeviceEnclosureColor") ?: "Не получен"
+        val battery = value("BatteryCurrentCapacity")?.let { "$it%" } ?: "Не предоставлено Lockdown"
+        val charging = value("BatteryIsCharging")?.let {
+            if (it.equals("true", true)) "Да" else "Нет"
+        } ?: "Не предоставлено Lockdown"
+        val batteryHealth = value("BatteryHealth") ?: "Не предоставлено Lockdown"
+        val color = value("DeviceColor") ?: value("DeviceEnclosureColor") ?: "Не предоставлен Lockdown"
         val fmi = value("FMMEnabled")?.let {
             if (it.equals("true", true)) "Включено" else "Выключено"
-        } ?: "Не проверено"
+        } ?: "Не проверено (нет ответа Lockdown)"
+        val activation = value("ActivationState") ?: "Не предоставлено Lockdown"
 
         deviceTitle.text = model
         deviceSubtitle.text = listOfNotNull(name.takeIf { it != "Не получено" }, version.takeIf { it != "Не получена" }?.let { "iOS $it" }).joinToString(" · ").ifBlank { "iPhone обнаружен · сведения ограничены текущей сессией" }
@@ -879,7 +884,10 @@ class MainActivity : Activity() {
             "\\nСерийный номер: $serial" +
             "\\nIMEI: $imei" +
             "\\nАккумулятор: $battery" +
+            "\\nЗарядка: $charging" +
+            "\\nСостояние АКБ: $batteryHealth" +
             "\\nЦвет: $color" +
+            "\\nАктивация: $activation" +
             "\\nFMI / Activation Lock: $fmi" +
             "\\n\\nПримечание: «не получено» означает, что текущая Lockdown-сессия не предоставила это поле. Это не означает, что функция или блокировка отсутствует."
     }
