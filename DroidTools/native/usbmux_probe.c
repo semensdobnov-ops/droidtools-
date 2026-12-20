@@ -186,7 +186,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
     for (int attempt = 0; attempt < 16; ++attempt) {
         int got = 0;
         int rc = libusb_bulk_transfer(handle, endpoint_in, buffer, capacity,
-                                      &got, 7000);
+                                      &got, 2000);
         if (rc != 0) {
             print_libusb_error(where, rc);
             return rc;
@@ -218,7 +218,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         while ((uint32_t)got < declared) {
             int more = 0;
             rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
-                                      (int)declared - got, &more, 7000);
+                                      (int)declared - got, &more, 2000);
             if (rc != 0 || more <= 0) {
                 fprintf(stderr, "LOCKDOWN_TCP_FRAME_INCOMPLETE declared=%u received=%d\n", declared, got);
                 return rc != 0 ? rc : LIBUSB_ERROR_IO;
@@ -1028,7 +1028,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     mbedtls_ssl_set_bio(&session->ssl, &session->transport,
                         lockdown_tls_net_send, lockdown_tls_net_recv, NULL);
 
-    for (int attempt = 0; attempt < 96; ++attempt) {
+    for (int attempt = 0; attempt < 12; ++attempt) {
         rc = mbedtls_ssl_handshake(&session->ssl);
         if (rc == 0) {
             fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_OK version=%s cipher=%s\n",
