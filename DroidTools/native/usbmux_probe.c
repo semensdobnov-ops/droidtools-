@@ -198,6 +198,121 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
     return LIBUSB_ERROR_TIMEOUT;
 }
 
+/* Request a small set of unpaired Lockdown values. This is a capability probe,
+ * not a substitute for pairing: iOS may reject individual keys until paired. */
+static int lockdown_get_value(libusb_device_handle *handle,
+                              uint8_t endpoint_in, uint8_t endpoint_out,
+                              uint16_t *peer_mux_tx, uint16_t source_port,
+                              uint16_t lockdown_port, uint32_t *send_seq,
+                              uint32_t *recv_next, uint16_t packet_id,
+                              const char *key) {
+    char plist[512];
+    snprintf(plist, sizeof(plist),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+             "<plist version=\"1.0\"><dict>"
+             "<key>Label</key><string>DroidTools</string>"
+             "<key>Request</key><string>GetValue</string>"
+             "<key>Key</key><string>%s</string>"
+             "</dict></plist>", key);
+    uint32_t plist_length = (uint32_t)strlen(plist);
+    unsigned char payload[520];
+    put_be32(payload, plist_length);
+    memcpy(payload + 4, plist, plist_length);
+    uint32_t payload_length = plist_length + 4;
+    uint32_t mux_length = 36 + payload_length;
+    unsigned char packet[600];
+    memset(packet, 0, mux_length);
+    put_be32(packet, 6);
+    put_be32(packet + 4, mux_length);
+    put_be32(packet + 8, 0xfeedface);
+    put_be16(packet + 12, packet_id);
+    put_be16(packet + 14, *peer_mux_tx);
+    put_be16(packet + 16, source_port);
+    put_be16(packet + 18, lockdown_port);
+    put_be32(packet + 20, *send_seq);
+    put_be32(packet + 24, *recv_next);
+    packet[28] = 0x50;
+    packet[29] = 0x10;
+    put_be16(packet + 30, 0x0200);
+    memcpy(packet + 36, payload, payload_length);
+    int rc = send_packet(handle, endpoint_out, packet, (int)mux_length);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown GetValue", rc);
+        return rc;
+    }
+    *send_seq += payload_length;
+
+    unsigned char stream[8192];
+    size_t stream_length = 0;
+    uint32_t expected_length = 0;
+    unsigned char response[4096];
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        int transferred = 0;
+        rc = read_mux_tcp_packet(handle, endpoint_in, response,
+                                 (int)sizeof(response), &transferred,
+                                 "read Lockdown GetValue response");
+        if (rc != 0) return rc;
+        if (transferred < 36 || get_be32(response) != 6 ||
+            get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
+        uint32_t packet_length = get_be32(response + 4);
+        uint8_t tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+        if (packet_length < (uint32_t)(16 + tcp_header_length) ||
+            packet_length > (uint32_t)transferred || tcp_header_length < 20)
+            return LIBUSB_ERROR_IO;
+        *peer_mux_tx = get_be16(response + 12);
+        uint32_t peer_seq = get_be32(response + 20);
+        uint8_t flags = response[29];
+        size_t offset = 16 + tcp_header_length;
+        size_t count = packet_length - offset;
+        if (flags & 0x04) return LIBUSB_ERROR_PIPE;
+        if (count > 0) {
+            if (peer_seq != *recv_next || stream_length + count > sizeof(stream))
+                return LIBUSB_ERROR_IO;
+            memcpy(stream + stream_length, response + offset, count);
+            stream_length += count;
+            *recv_next += (uint32_t)count;
+            rc = send_mux_tcp(handle, endpoint_out, (uint16_t)(packet_id + 1),
+                              *peer_mux_tx, source_port, lockdown_port,
+                              *send_seq, *recv_next, 0x10);
+            if (rc != 0) return rc;
+            if (stream_length >= 4 && expected_length == 0) {
+                expected_length = get_be32(stream);
+                if (expected_length == 0 || expected_length > sizeof(stream) - 5)
+                    return LIBUSB_ERROR_IO;
+            }
+            if (expected_length > 0 &&
+                stream_length >= (size_t)expected_length + 4) break;
+        } else if (flags & 0x01) {
+            return LIBUSB_ERROR_PIPE;
+        }
+    }
+    if (expected_length == 0 ||
+        stream_length < (size_t)expected_length + 4) return LIBUSB_ERROR_TIMEOUT;
+    stream[4 + expected_length] = 0;
+    const char *xml = (const char *)(stream + 4);
+    const char *error_key = strstr(xml, "<key>Error</key>");
+    const char *error_value = error_key ? strstr(error_key, "<string>") : NULL;
+    if (error_value) {
+        error_value += 8;
+        const char *end = strstr(error_value, "</string>");
+        if (end) fprintf(stdout, "LOCKDOWN_GETVALUE key=%s error=%.*s\n",
+                         key, (int)(end - error_value), error_value);
+        else fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_error\n", key);
+        return 1;
+    }
+    const char *value_key = strstr(xml, "<key>Value</key>");
+    const char *value_start = value_key ? strstr(value_key, "<string>") : NULL;
+    const char *value_end = value_start ? strstr(value_start + 8, "</string>") : NULL;
+    if (value_start && value_end) {
+        value_start += 8;
+        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
+                key, (int)(value_end - value_start), value_start);
+        return 0;
+    }
+    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_string_or_unavailable\n", key);
+    return 1;
+}
+
 /* Exchange a first Lockdown plist request over the usbmux TCP stream.
  * This deliberately stops before Pair/ValidatePair and TLS. */
 static int probe_lockdown_tcp(libusb_device_handle *handle,
@@ -487,7 +602,25 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             public_key_base64_length);
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
-    send_mux_tcp(handle, endpoint_out, 7, peer_mux_tx,
+    /* Some basic values may be readable before pairing. Probe each independently
+       so one protected key does not prevent the remaining diagnostics. */
+    const char *basic_keys[] = { "DeviceName", "ProductType", "ProductVersion", "SerialNumber" };
+    uint16_t next_packet_id = 7;
+    for (size_t i = 0; i < sizeof(basic_keys) / sizeof(basic_keys[0]); ++i) {
+        int value_rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
+                                          &peer_mux_tx, source_port, lockdown_port,
+                                          &send_seq, &recv_next, next_packet_id,
+                                          basic_keys[i]);
+        if (value_rc == 0) {
+            fprintf(stdout, "LOCKDOWN_GETVALUE_OK key=%s\n", basic_keys[i]);
+        } else {
+            fprintf(stdout, "LOCKDOWN_GETVALUE_UNAVAILABLE key=%s code=%d\n",
+                    basic_keys[i], value_rc);
+        }
+        next_packet_id += 2;
+    }
+
+    send_mux_tcp(handle, endpoint_out, next_packet_id, peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
