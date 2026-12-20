@@ -2245,6 +2245,26 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
     if (device_action && strcmp(device_action, "prepare") == 0) {
+        /*
+         * Preparation must also return basic identity fields. Otherwise the
+         * UI stays blank while the later authenticated StartSession/TLS step
+         * runs, and a pairing failure hides even the model and iOS version.
+         */
+        const char *basic_keys[] = {
+            "DeviceName", "DeviceClass", "ProductType",
+            "ProductVersion", "BuildVersion", "HardwareModel"
+        };
+        uint16_t basic_packet_id = 7;
+        for (size_t i = 0; i < sizeof(basic_keys) / sizeof(basic_keys[0]); ++i) {
+            int value_rc = lockdown_get_value(
+                handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                source_port, lockdown_port, &send_seq, &recv_next,
+                basic_packet_id, basic_keys[i]
+            );
+            fprintf(stdout, "LOCKDOWN_BASIC_IDENTITY_RESULT key=%s rc=%d\n",
+                    basic_keys[i], value_rc);
+            basic_packet_id += 2;
+        }
         fprintf(stdout, "DEVICE_ACTION_PAIR_RECORD_PREPARATION_READY\n");
         return 0;
     }
