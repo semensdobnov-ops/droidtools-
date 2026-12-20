@@ -575,13 +575,21 @@ static int lockdown_log_value_dictionary(const char *xml, const char *prefix) {
         char value[1024] = "";
         const char *value_end = NULL;
         const char *type = NULL;
-        if (!strncmp(cursor, "<true/>", 7) || !strncmp(cursor, "<true />", 8)) {
+        if (!strncmp(cursor, "<true/>", 7)) {
             strcpy(value, "true");
-            cursor += cursor[6] == '/' ? 7 : 8;
+            cursor += 7;
             type = "bool";
-        } else if (!strncmp(cursor, "<false/>", 8) || !strncmp(cursor, "<false />", 9)) {
+        } else if (!strncmp(cursor, "<true />", 8)) {
+            strcpy(value, "true");
+            cursor += 8;
+            type = "bool";
+        } else if (!strncmp(cursor, "<false/>", 8)) {
             strcpy(value, "false");
-            cursor += cursor[7] == '/' ? 8 : 9;
+            cursor += 8;
+            type = "bool";
+        } else if (!strncmp(cursor, "<false />", 9)) {
+            strcpy(value, "false");
+            cursor += 9;
             type = "bool";
         } else if (!strncmp(cursor, "<string>", 8)) {
             const char *start = cursor + 8;
@@ -643,7 +651,7 @@ static int lockdown_log_value_dictionary(const char *xml, const char *prefix) {
         }
 
         if (key[0]) {
-            fprintf(stdout, "%s key=%s value=%s type=%s\n", prefix, key, value, type);
+            fprintf(stdout, "%s key=%s type=%s value=%s\n", prefix, key, type, value);
             count++;
         }
     }
