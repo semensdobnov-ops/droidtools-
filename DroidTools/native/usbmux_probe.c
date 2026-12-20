@@ -959,7 +959,9 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return -1;
     }
     memcpy(certificate_pem, cert_start, cert_length);
+    certificate_pem[cert_length] = '\n';
     memcpy(private_key_pem, key_start, key_length);
+    private_key_pem[key_length] = '\n';
 
     int rc = mbedtls_ctr_drbg_seed(
         &session->ctr_drbg, mbedtls_entropy_func, &session->entropy,
