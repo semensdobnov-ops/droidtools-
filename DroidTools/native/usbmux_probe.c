@@ -1628,7 +1628,8 @@ static char *read_pair_record_dict(const char *path) {
  * This deliberately stops before Pair/ValidatePair and TLS. */
 static int probe_lockdown_tcp(libusb_device_handle *handle,
                               uint8_t endpoint_in, uint8_t endpoint_out,
-                              const char *pair_record_path) {
+                              const char *pair_record_path,
+                              const char *tls_credentials_path) {
     const uint16_t source_port = 0xC350;
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
@@ -2062,8 +2063,35 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                         (uint16_t)(next_packet_id + 2)
                     );
                 } else if (session_rc == 0 && session_ssl_required) {
-                    fprintf(stdout,
-                            "LOCKDOWN_SESSION_INFO_SKIPPED reason=TLS_REQUIRED_PLAINTEXT_NOT_USED\n");
+                    struct lockdown_tls_session tls_session;
+                    int tls_rc = lockdown_tls_enable(
+                        &tls_session, handle, endpoint_in, endpoint_out,
+                        &peer_mux_tx, source_port, lockdown_port,
+                        &send_seq, &recv_next,
+                        (uint16_t)(next_packet_id + 2), tls_credentials_path
+                    );
+                    if (tls_rc == 0) {
+                        int tls_all_rc = lockdown_tls_get_dictionary_values(&tls_session.ssl, NULL);
+                        int tls_battery_rc = lockdown_tls_get_dictionary_values(
+                            &tls_session.ssl, "com.apple.mobile.battery"
+                        );
+                        int tls_storage_rc = lockdown_tls_get_dictionary_values(
+                            &tls_session.ssl, "com.apple.disk_usage"
+                        );
+                        fprintf(stdout,
+                                "LOCKDOWN_TLS_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
+                                tls_all_rc, tls_battery_rc, tls_storage_rc);
+                        int tls_probe_success = lockdown_tls_probe_known_values(&tls_session.ssl);
+                        fprintf(stdout,
+                                "LOCKDOWN_TLS_PROBE_COMPLETE success=%d total=45\n",
+                                tls_probe_success);
+                        (void)mbedtls_ssl_close_notify(&tls_session.ssl);
+                    } else {
+                        fprintf(stdout,
+                                "LOCKDOWN_TLS_SESSION_INFO_SKIPPED reason=TLS_HANDSHAKE_FAILED code=%d\n",
+                                tls_rc);
+                    }
+                    lockdown_tls_session_free(&tls_session);
                 }
             }
             free(pair_record_dict);
@@ -2077,7 +2105,9 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     return 0;
 }
 
-static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path) {
+static int run_probe(uint8_t bus, uint8_t address,
+                     const char *pair_record_path,
+                     const char *tls_credentials_path) {
     libusb_context *context = NULL;
     libusb_device **devices = NULL;
     libusb_device_handle *handle = NULL;
@@ -2340,7 +2370,9 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
         rc = send_packet(handle, ep_out, setup, sizeof(setup));
         if (rc != 0) print_libusb_error("send usbmux SETUP", rc);
         else {
-            int lockdown_rc = probe_lockdown_tcp(handle, ep_in, ep_out, pair_record_path);
+            int lockdown_rc = probe_lockdown_tcp(
+                handle, ep_in, ep_out, pair_record_path, tls_credentials_path
+            );
             fprintf(stdout, "LOCKDOWN_TCP_PROBE_RESULT=%d\n", lockdown_rc);
         }
     }
@@ -2361,8 +2393,8 @@ cleanup:
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 && argc != 4) {
-        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE]\n");
+    if (argc < 3 || argc > 5 || (argc == 5 && argc < 4)) {
+        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE [TLS_CREDENTIALS_PEM_FILE]]\n");
         return 2;
     }
     char *end = NULL;
@@ -2370,5 +2402,7 @@ int main(int argc, char **argv) {
     if (!end || *end || bus < 0 || bus > 255) return 2;
     long address = strtol(argv[2], &end, 10);
     if (!end || *end || address < 0 || address > 255) return 2;
-    return run_probe((uint8_t)bus, (uint8_t)address, argc == 4 ? argv[3] : NULL);
+    return run_probe((uint8_t)bus, (uint8_t)address,
+                     argc >= 4 ? argv[3] : NULL,
+                     argc >= 5 ? argv[4] : NULL);
 }
