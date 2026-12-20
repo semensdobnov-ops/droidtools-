@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.9.2-Signed-APK
+          name: DroidTools-0.9.3-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.9.2
-          name: DroidTools 0.9.2
-          body: "DroidTools 0.9.2. Improves Android USB configuration switching: forcibly attempts interface driver detachment for current and target configurations, logs each result, retries SET_CONFIGURATION once after LIBUSB_ERROR_BUSY, and reports when the failure occurs before usbmux/Lockdown. Keeps Lockdown PairRecord private keys local. Pair/ValidatePair, StartSession and TLS still require validation on a real iPhone. Signed with the persistent DroidTools signing key."
+          tag_name: v0.9.3
+          name: DroidTools 0.9.3
+          body: "DroidTools 0.9.3. Fixes usbmux VERSION negotiation by skipping valid pre-version MUX_PROTO_CONTROL frames and waiting for the actual protocol 0 VERSION reply, matching the reference usbmuxd state machine. Logs each skipped control packet and the negotiated version. Also retains Android USB configuration retry diagnostics. Lockdown pairing, StartSession and TLS remain separate stages requiring real-device validation. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
