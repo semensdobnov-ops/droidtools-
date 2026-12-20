@@ -302,15 +302,33 @@ static int lockdown_get_value(libusb_device_handle *handle,
         return 1;
     }
     const char *value_key = strstr(xml, "<key>Value</key>");
-    const char *value_start = value_key ? strstr(value_key, "<string>") : NULL;
-    const char *value_end = value_start ? strstr(value_start + 8, "</string>") : NULL;
-    if (value_start && value_end) {
-        value_start += 8;
-        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
-                key, (int)(value_end - value_start), value_start);
-        return 0;
+    if (value_key) {
+        const char *value_start = strstr(value_key, "<string>");
+        const char *value_end = value_start ? strstr(value_start + 8, "</string>") : NULL;
+        if (value_start && value_end) {
+            value_start += 8;
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\\n",
+                    key, (int)(value_end - value_start), value_start);
+            return 0;
+        }
+        value_start = strstr(value_key, "<integer>");
+        value_end = value_start ? strstr(value_start + 9, "</integer>") : NULL;
+        if (value_start && value_end) {
+            value_start += 9;
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\\n",
+                    key, (int)(value_end - value_start), value_start);
+            return 0;
+        }
+        if (strstr(value_key, "<true/>") || strstr(value_key, "<true />")) {
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=true\\n", key);
+            return 0;
+        }
+        if (strstr(value_key, "<false/>") || strstr(value_key, "<false />")) {
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=false\\n", key);
+            return 0;
+        }
     }
-    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_string_or_unavailable\n", key);
+    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_string_or_unavailable\\n", key);
     return 1;
 }
 
@@ -611,7 +629,12 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
     /* Some basic values may be readable before pairing. Probe each independently
        so one protected key does not prevent the remaining diagnostics. */
-    const char *basic_keys[] = { "DeviceName", "ProductType", "ProductVersion", "SerialNumber" };
+    const char *basic_keys[] = {
+        "DeviceName", "ProductType", "ProductVersion", "SerialNumber",
+        "InternationalMobileEquipmentIdentity", "BatteryCurrentCapacity",
+        "BatteryIsCharging", "BatteryHealth", "FMMEnabled",
+        "DeviceColor", "DeviceEnclosureColor", "ActivationState"
+    };
     uint16_t next_packet_id = 7;
     for (size_t i = 0; i < sizeof(basic_keys) / sizeof(basic_keys[0]); ++i) {
         int value_rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
