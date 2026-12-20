@@ -993,7 +993,14 @@ class MainActivity : Activity() {
             "iPhone15,5" -> "iPhone 15 Plus"
             "iPhone16,1" -> "iPhone 15 Pro"
             "iPhone16,2" -> "iPhone 15 Pro Max"
+            "iPad13,18" -> "iPad (10-го поколения, Wi-Fi)"
+            "iPad13,19" -> "iPad (10-го поколения, Wi-Fi + Cellular)"
             else -> productType ?: "Модель не получена"
+        }
+        val appleModelNumber = when (productType) {
+            "iPad13,18" -> "A2696"
+            "iPad13,19" -> "A2757 / A2777 / A3162 (регион зависит от варианта)"
+            else -> null
         }
 
         val name = shown("DeviceName")
@@ -1038,7 +1045,8 @@ class MainActivity : Activity() {
             append("\nКласс устройства: ").append(shown("DeviceClass"))
             append("\nАппаратная модель: ").append(shown("HardwareModel"))
             append("\nАппаратная платформа: ").append(shown("HardwarePlatform"))
-            append("\nНомер модели: ").append(shown("ModelNumber"))
+            append("\nНомер модели Apple: ").append(appleModelNumber ?: shown("ModelNumber"))
+            append("\nВнутренний ProductType: ").append(productType ?: "Не получен")
             append("\nРегиональная версия: ").append(shown("RegionInfo"))
             append("\nАрхитектура CPU: ").append(shown("CPUArchitecture"))
             append("\nBoard ID: ").append(shown("BoardId"))
