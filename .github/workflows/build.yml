@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.8.1-Signed-APK
+          name: DroidTools-0.8.2-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.8.1
-          name: DroidTools 0.8.1
-          body: "DroidTools 0.8.1. Parses PEM, PKCS#1, and X.509 forms of the iPhone DevicePublicKey before preparing the encrypted local pairing identity. Pair/ValidatePair, TLS, and protected device-info retrieval remain the next implementation steps. Signed with the persistent DroidTools signing key."
+          tag_name: v0.8.2
+          name: DroidTools 0.8.2
+          body: "DroidTools 0.8.2. Uses Bouncy Castle explicitly for imported RSA DevicePublicKey parsing and host key generation, avoiding AndroidKeyStore's non-importable RSA KeyFactory path. Creates encrypted local pairing identity; Pair/ValidatePair, TLS, and protected device-info retrieval remain next implementation steps. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
