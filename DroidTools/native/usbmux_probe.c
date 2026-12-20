@@ -99,7 +99,7 @@ static void detach_configuration_interfaces(libusb_device_handle *handle,
         device, (uint8_t)configuration_value, &config
     );
     if (rc != 0 || !config) {
-        fprintf(stdout, "USB_DRIVER_SCAN phase=%s config=%d error=%d\\n",
+        fprintf(stdout, "USB_DRIVER_SCAN phase=%s config=%d error=%d\n",
                 phase, configuration_value, rc);
         return;
     }
@@ -111,7 +111,7 @@ static void detach_configuration_interfaces(libusb_device_handle *handle,
             int active = libusb_kernel_driver_active(handle, (uint8_t)number);
             int detach = libusb_detach_kernel_driver(handle, (uint8_t)number);
             fprintf(stdout,
-                    "USB_DRIVER_DETACH phase=%s interface=%d active=%d detach=%d\\n",
+                    "USB_DRIVER_DETACH phase=%s interface=%d active=%d detach=%d\n",
                     phase, number, active, detach);
             // NOT_FOUND means no kernel driver was attached. NOT_SUPPORTED
             // means this Android kernel does not expose the driver query;
@@ -186,7 +186,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         if (got < 8) {
             fprintf(stderr, "LOCKDOWN_MUX_SHORT_HEADER bytes=%d prefix=", got);
             for (int i = 0; i < got; ++i) fprintf(stderr, "%02x", buffer[i]);
-            fprintf(stderr, "\\n");
+            fprintf(stderr, "\n");
             continue;
         }
         uint32_t protocol = get_be32(buffer);
@@ -195,11 +195,11 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             fprintf(stdout, "LOCKDOWN_MUX_SKIP protocol=%u declared=%u bytes=%d prefix=",
                     protocol, declared, got);
             for (int i = 0; i < got && i < 20; ++i) fprintf(stdout, "%02x", buffer[i]);
-            fprintf(stdout, "\\n");
+            fprintf(stdout, "\n");
             continue;
         }
         if (got < 16) {
-            fprintf(stderr, "LOCKDOWN_TCP_MUX_HEADER_SHORT bytes=%d\\n", got);
+            fprintf(stderr, "LOCKDOWN_TCP_MUX_HEADER_SHORT bytes=%d\n", got);
             continue;
         }
         uint32_t magic = get_be32(buffer + 8);
@@ -208,7 +208,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             fprintf(stderr, "LOCKDOWN_TCP_BAD_MUX_HEADER magic=0x%08x declared=%u bytes=%d prefix=",
                     magic, declared, got);
             for (int i = 0; i < got && i < 20; ++i) fprintf(stderr, "%02x", buffer[i]);
-            fprintf(stderr, "\\n");
+            fprintf(stderr, "\n");
             return LIBUSB_ERROR_IO;
         }
         while ((uint32_t)got < declared) {
@@ -216,19 +216,19 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
                                       (int)declared - got, &more, 7000);
             if (rc != 0 || more <= 0) {
-                fprintf(stderr, "LOCKDOWN_TCP_FRAME_INCOMPLETE declared=%u received=%d\\n", declared, got);
+                fprintf(stderr, "LOCKDOWN_TCP_FRAME_INCOMPLETE declared=%u received=%d\n", declared, got);
                 return rc != 0 ? rc : LIBUSB_ERROR_IO;
             }
             got += more;
         }
         if ((uint32_t)got != declared) {
-            fprintf(stderr, "LOCKDOWN_TCP_FRAME_LENGTH_MISMATCH declared=%u received=%d\\n", declared, got);
+            fprintf(stderr, "LOCKDOWN_TCP_FRAME_LENGTH_MISMATCH declared=%u received=%d\n", declared, got);
             return LIBUSB_ERROR_IO;
         }
         *transferred = got;
         return 0;
     }
-    fprintf(stderr, "LOCKDOWN_MUX_NO_TCP_FRAME after=16 packets\\n");
+    fprintf(stderr, "LOCKDOWN_MUX_NO_TCP_FRAME after=16 packets\n");
     return LIBUSB_ERROR_TIMEOUT;
 }
 
@@ -1006,7 +1006,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
         rc = libusb_set_configuration(handle, config_value);
         if (rc == LIBUSB_ERROR_BUSY) {
-            fprintf(stdout, "USB_CONFIG_RETRY reason=BUSY\\n");
+            fprintf(stdout, "USB_CONFIG_RETRY reason=BUSY\n");
             fflush(stdout);
             usleep(250000);
             detach_configuration_interfaces(handle, target, current_config, "retry-current");
@@ -1015,11 +1015,11 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
         }
         if (rc != 0) {
             print_libusb_error("libusb_set_configuration", rc);
-            fprintf(stdout, "USB_CONFIG_SWITCH_FAILED current=%d target=%d interface=%d\\n",
+            fprintf(stdout, "USB_CONFIG_SWITCH_FAILED current=%d target=%d interface=%d\n",
                     current_config, config_value, interface_number);
             goto cleanup;
         }
-        fprintf(stdout, "USB_CONFIG_SWITCH_OK from=%d to=%d\\n",
+        fprintf(stdout, "USB_CONFIG_SWITCH_OK from=%d to=%d\n",
                 current_config, config_value);
         fflush(stdout);
     }
@@ -1083,7 +1083,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
         }
 
         if (!state.done || state.status != LIBUSB_TRANSFER_COMPLETED) {
-            fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d after_skipped_control=%d\\n",
+            fprintf(stderr, "USBMUX_NO_REPLY status=%d received=%d after_skipped_control=%d\n",
                     state.status, state.actual_length, skipped_control_frames);
             cancel_rx_and_wait(context, rx, &state);
             libusb_release_interface(handle, interface_number);
@@ -1093,7 +1093,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
         int received = state.actual_length;
         if (received < 8) {
-            fprintf(stderr, "USBMUX_SHORT_HEADER bytes=%d\\n", received);
+            fprintf(stderr, "USBMUX_SHORT_HEADER bytes=%d\n", received);
             libusb_release_interface(handle, interface_number);
             rc = LIBUSB_ERROR_IO;
             goto cleanup;
@@ -1104,7 +1104,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
         if (packet_length < 8 || packet_length > (uint32_t)received) {
             fprintf(stderr,
-                    "USBMUX_BAD_FRAME_LENGTH protocol=%u declared=%u received=%d\\n",
+                    "USBMUX_BAD_FRAME_LENGTH protocol=%u declared=%u received=%d\n",
                     protocol, packet_length, received);
             libusb_release_interface(handle, interface_number);
             rc = LIBUSB_ERROR_IO;
@@ -1118,7 +1118,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
                     packet_length, received);
             for (int i = 0; i < received && i < 20; ++i)
                 fprintf(stdout, "%02x", rx_buffer[i]);
-            fprintf(stdout, "\\n");
+            fprintf(stdout, "\n");
             fflush(stdout);
 
             state.done = 0;
@@ -1138,11 +1138,11 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
         if (protocol != 0) {
             fprintf(stderr,
-                    "USBMUX_UNEXPECTED_PRE_VERSION_PROTOCOL protocol=%u length=%u bytes=%d\\n",
+                    "USBMUX_UNEXPECTED_PRE_VERSION_PROTOCOL protocol=%u length=%u bytes=%d\n",
                     protocol, packet_length, received);
             for (int i = 0; i < received && i < 32; ++i)
                 fprintf(stderr, "%02x", rx_buffer[i]);
-            fprintf(stderr, "\\n");
+            fprintf(stderr, "\n");
             libusb_release_interface(handle, interface_number);
             rc = LIBUSB_ERROR_IO;
             goto cleanup;
@@ -1150,7 +1150,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
         if (packet_length < 20 || received < 20) {
             fprintf(stderr,
-                    "USBMUX_SHORT_VERSION_REPLY length=%u bytes=%d\\n",
+                    "USBMUX_SHORT_VERSION_REPLY length=%u bytes=%d\n",
                     packet_length, received);
             libusb_release_interface(handle, interface_number);
             rc = LIBUSB_ERROR_IO;
@@ -1161,7 +1161,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
         minor = get_be32(rx_buffer + 12);
         if (major != 1 && major != 2) {
             fprintf(stderr,
-                    "USBMUX_BAD_VERSION major=%u minor=%u protocol=%u length=%u bytes=%d\\n",
+                    "USBMUX_BAD_VERSION major=%u minor=%u protocol=%u length=%u bytes=%d\n",
                     major, minor, protocol, packet_length, received);
             libusb_release_interface(handle, interface_number);
             rc = LIBUSB_ERROR_IO;
@@ -1174,7 +1174,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
 
     if (!version_found) {
         fprintf(stderr,
-                "USBMUX_VERSION_REPLY_NOT_FOUND skipped_control_frames=%d\\n",
+                "USBMUX_VERSION_REPLY_NOT_FOUND skipped_control_frames=%d\n",
                 skipped_control_frames);
         cancel_rx_and_wait(context, rx, &state);
         libusb_release_interface(handle, interface_number);
@@ -1183,7 +1183,7 @@ static int run_probe(uint8_t bus, uint8_t address, const char *pair_record_path)
     }
 
     fprintf(stdout,
-            "USBMUX_VERSION_REPLY_OK version=%u.%u skipped_control_frames=%d\\n",
+            "USBMUX_VERSION_REPLY_OK version=%u.%u skipped_control_frames=%d\n",
             major, minor, skipped_control_frames);
     fflush(stdout);
 
