@@ -956,6 +956,24 @@ static int lockdown_send_pair_verb(libusb_device_handle *handle,
         return rc;
     }
 
+    char error[128] = "";
+    if (lockdown_xml_string_value(response, "Error", error, sizeof(error)) == 0) {
+        if (strcmp(error, "PairingDialogResponsePending") == 0) {
+            fprintf(stdout, "LOCKDOWN_%s_DIALOG_PENDING\n", verb);
+            return 2;
+        }
+        if (strcmp(error, "UserDeniedPairing") == 0) {
+            fprintf(stdout, "LOCKDOWN_%s_USER_DENIED\n", verb);
+            return 3;
+        }
+        if (strcmp(error, "PasswordProtected") == 0) {
+            fprintf(stdout, "LOCKDOWN_%s_PASSWORD_PROTECTED\n", verb);
+            return 4;
+        }
+        fprintf(stdout, "LOCKDOWN_%s_REJECTED error=%s\n", verb, error);
+        return 1;
+    }
+
     if (lockdown_response_success(response, verb)) {
         fprintf(stdout, "LOCKDOWN_%s_OK\n", verb);
         return 0;
@@ -971,34 +989,70 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
                                      uint16_t lockdown_port, uint32_t *send_seq,
                                      uint32_t *recv_next, uint16_t first_packet_id,
                                      const char *pair_record_dict) {
-    // For a new host identity on modern iOS, Pair is the operation that
-    // creates the trust relationship and triggers the system trust prompt.
-    // ValidatePair is only a fallback check for a record that may already
-    // be trusted; it is not the first request for a new pairing.
-    int rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
+    /*
+     * On iOS, PairingDialogResponsePending is an expected intermediate reply:
+     * lockdownd has displayed the Trust dialog and is waiting for the user.
+     * Re-send the identical Pair request periodically instead of immediately
+     * switching to ValidatePair (which cannot accept a pending new pairing).
+     */
+    const unsigned int max_pair_wait_seconds = 90;
+    int rc = 1;
+    unsigned int attempt = 0;
+    for (; attempt < max_pair_wait_seconds; ++attempt) {
+        uint16_t pair_packet_id = (uint16_t)(first_packet_id + attempt * 2U);
+        rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
                                      peer_mux_tx, source_port, lockdown_port,
-                                     send_seq, recv_next, first_packet_id,
+                                     send_seq, recv_next, pair_packet_id,
                                      pair_record_dict, "Pair");
-    if (rc == 0) {
-        fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED\n");
-        return 0;
-    }
-    if (rc < 0) {
-        fprintf(stdout, "LOCKDOWN_PAIR_ABORTED_TRANSPORT rc=%d\n", rc);
-        return rc;
+        if (rc == 0) {
+            fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED attempts=%u\n", attempt + 1U);
+            return 0;
+        }
+        if (rc == 2) {
+            if (attempt == 0) {
+                fprintf(stdout,
+                        "LOCKDOWN_PAIR_WAITING_FOR_USER timeout_seconds=%u action=accept_trust_prompt_on_Apple_device\n",
+                        max_pair_wait_seconds);
+            }
+            if (attempt + 1U < max_pair_wait_seconds) {
+                sleep(1);
+                continue;
+            }
+            fprintf(stdout, "LOCKDOWN_PAIR_WAIT_TIMEOUT seconds=%u\n",
+                    max_pair_wait_seconds);
+            return 1;
+        }
+        if (rc == 3) {
+            fprintf(stdout, "LOCKDOWN_PAIR_USER_DENIED\n");
+            return 1;
+        }
+        if (rc == 4) {
+            fprintf(stdout, "LOCKDOWN_PAIR_PASSWORD_PROTECTED\n");
+            return 1;
+        }
+        if (rc < 0) {
+            fprintf(stdout, "LOCKDOWN_PAIR_ABORTED_TRANSPORT rc=%d attempt=%u\n",
+                    rc, attempt + 1U);
+            return rc;
+        }
+        break;
     }
 
     fprintf(stdout, "LOCKDOWN_PAIR_REJECTED_TRY_VALIDATEPAIR\n");
+    uint16_t validate_packet_id =
+        (uint16_t)(first_packet_id + (attempt + 1U) * 2U);
     rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
                                  peer_mux_tx, source_port, lockdown_port,
-                                 send_seq, recv_next, (uint16_t)(first_packet_id + 2),
+                                 send_seq, recv_next, validate_packet_id,
                                  pair_record_dict, "ValidatePair");
     if (rc == 0) {
         fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
         return 0;
     }
-    fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_FAILED\n");
-    return rc;
+    if (rc == 3) fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_USER_DENIED\n");
+    else if (rc == 4) fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_PASSWORD_PROTECTED\n");
+    else fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_FAILED\n");
+    return rc < 0 ? rc : 1;
 }
 
 static char *read_pair_record_dict(const char *path) {
