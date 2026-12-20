@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: droidtools-build-${{ github.ref }}
+  group: droidtools-build-latest-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
