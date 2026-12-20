@@ -774,7 +774,8 @@ class MainActivity : Activity() {
             "cp '$dir/libusb1.0.so' '$rootDir/libusb1.0.so' && " +
             pairCopyCommand +
             "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
-            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument"
+            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument; " +
+            "probe_exit=\\$?; rm -f '$rootDir/pair-record-request.xml'; exit \\$probe_exit"
         val process = try {
             ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         } finally {
