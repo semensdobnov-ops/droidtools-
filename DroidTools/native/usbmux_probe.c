@@ -303,7 +303,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  (int)sizeof(response), &transferred, peer_mux_tx,
                                   "read Lockdown GetValue response");
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
@@ -430,7 +430,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 24; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  (int)sizeof(response), &transferred, peer_mux_tx,
                                   "read Lockdown plist response");
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
