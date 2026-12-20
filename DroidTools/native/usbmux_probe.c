@@ -1681,6 +1681,12 @@ static int perform_lockdown_device_action(
              "<key>WaitForDisconnect</key><true/>"
              "</dict></plist>", action[0] == 'r' ? "Restart" : "Shutdown");
 
+    const char *goodbye_request =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Request</key><string>Goodbye</string>"
+        "</dict></plist>";
+
     if (service_ssl) {
         struct lockdown_tls_session service_tls;
         rc = lockdown_tls_enable(
@@ -1710,6 +1716,16 @@ static int perform_lockdown_device_action(
                 fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_tls_exchange code=%d\n",
                         action, rc);
             }
+            if (rc == 0 && diagnostics_relay_response_success(response)) {
+                int goodbye_rc = lockdown_exchange_xml_tls(
+                    &service_tls.ssl, goodbye_request, response, sizeof(response));
+                if (goodbye_rc == 0 && diagnostics_relay_response_success(response)) {
+                    fprintf(stdout, "DEVICE_ACTION_GOODBYE_OK transport=tls\n");
+                } else {
+                    fprintf(stdout, "DEVICE_ACTION_GOODBYE_FAILED transport=tls code=%d\n",
+                            goodbye_rc);
+                }
+            }
             (void)mbedtls_ssl_close_notify(&service_tls.ssl);
         }
         lockdown_tls_session_free(&service_tls);
@@ -1729,6 +1745,21 @@ static int perform_lockdown_device_action(
         return rc;
     }
     if (diagnostics_relay_response_success(response)) {
+        int goodbye_rc = lockdown_exchange_xml(
+            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            service_source_port, (uint16_t)service_port,
+            &service_send_seq, &service_recv_next,
+            *next_mux_packet_id, goodbye_request, response, sizeof(response));
+        if (goodbye_rc == 0) {
+            *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
+            if (diagnostics_relay_response_success(response)) {
+                fprintf(stdout, "DEVICE_ACTION_GOODBYE_OK transport=plain\n");
+            } else {
+                fprintf(stdout, "DEVICE_ACTION_GOODBYE_FAILED transport=plain response_not_success\n");
+            }
+        } else {
+            fprintf(stdout, "DEVICE_ACTION_GOODBYE_FAILED transport=plain code=%d\n", goodbye_rc);
+        }
         fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s transport=plain\n", action);
         return 0;
     }
