@@ -387,7 +387,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(key_packet, 6);
     put_be32(key_packet + 4, key_mux_length);
     put_be32(key_packet + 8, 0xfeedface);
-    put_be16(key_packet + 12, 7);
+    put_be16(key_packet + 12, 5);
     put_be16(key_packet + 14, peer_mux_tx);
     put_be16(key_packet + 16, source_port);
     put_be16(key_packet + 18, lockdown_port);
@@ -447,7 +447,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             memcpy(key_stream + key_stream_length, response + key_payload_offset, key_payload_length_received);
             key_stream_length += key_payload_length_received;
             recv_next += (uint32_t)key_payload_length_received;
-            rc = send_mux_tcp(handle, endpoint_out, 8, peer_mux_tx,
+            rc = send_mux_tcp(handle, endpoint_out, 6, peer_mux_tx,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc != 0) {
                 print_libusb_error("ACK Lockdown DevicePublicKey response", rc);
@@ -487,7 +487,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             public_key_base64_length);
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
-    send_mux_tcp(handle, endpoint_out, 9, peer_mux_tx,
+    send_mux_tcp(handle, endpoint_out, 7, peer_mux_tx,
                  source_port, lockdown_port, send_seq, recv_next, 0x14);
     return 0;
 }
