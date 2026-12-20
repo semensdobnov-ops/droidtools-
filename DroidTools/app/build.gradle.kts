@@ -7,6 +7,10 @@ android {
     namespace = "com.droidtools.app"
     compileSdk = 35
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.droidtools.app"
         minSdk = 26
