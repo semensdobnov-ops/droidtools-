@@ -1066,10 +1066,13 @@ class MainActivity : Activity() {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
 
+                    // Show model/name/iOS version immediately, before the
+                    // authenticated StartSession and TLS work can take time.
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                            status.text = "Проверяю сохранённое доверие на устройстве Apple"
-                            deviceInfo.text = "PairRecord подготовлен. Сначала проверяю, доверяет ли устройство уже сохранённому сопряжению. Новый запрос «Доверять этому компьютеру» появится только если прежняя пара недействительна."
+                            renderDeviceSummary(result)
+                            status.text = "Базовые сведения получены · открываю защищённую Lockdown-сессию"
+                            deviceInfo.text = "Модель и версия iOS показаны выше. Теперь проверяю сохранённое доверие и защищённый канал. Если этот этап завершится ошибкой, базовые сведения останутся на экране.\n\n$result"
                         }
                     }
 
