@@ -153,26 +153,23 @@ internal object PairRecordStore {
         val deviceCertificate: ByteArray
     ) {
         fun toPairRecordXml(): String {
-            fun pem(value: ByteArray, label: String): ByteArray {
+            fun pem(value: ByteArray): ByteArray {
                 val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
                 val body = encoded.chunked(64).joinToString("\n")
-                return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
+                return "-----BEGIN CERTIFICATE-----\n$body\n-----END CERTIFICATE-----\n"
                     .toByteArray(Charsets.US_ASCII)
             }
             fun data(name: String, value: ByteArray) =
                 "<key>$name</key><data>${Base64.encodeToString(value, Base64.NO_WRAP)}</data>"
 
-            // Keep private keys encrypted in Android Keystore at rest. The
-            // standard Lockdown PairRecord includes both private keys alongside
-            // their certificates; the temporary plaintext transport file is
-            // removed by MainActivity as soon as the native request completes.
+            // Private keys remain inside the AES-GCM encrypted local PairRecord.
+            // Apple's Lockdown Pair request includes the certificates and host
+            // identifiers but strips HostPrivateKey and RootPrivateKey.
             return "<dict>" +
-                data("DeviceCertificate", pem(deviceCertificate, "CERTIFICATE")) +
-                data("HostCertificate", pem(hostCertificate, "CERTIFICATE")) +
-                data("HostPrivateKey", pem(hostPrivateKey, "PRIVATE KEY")) +
+                data("DeviceCertificate", pem(deviceCertificate)) +
+                data("HostCertificate", pem(hostCertificate)) +
                 "<key>HostID</key><string>$hostId</string>" +
-                data("RootCertificate", pem(rootCertificate, "CERTIFICATE")) +
-                data("RootPrivateKey", pem(rootPrivateKey, "PRIVATE KEY")) +
+                data("RootCertificate", pem(rootCertificate)) +
                 "<key>SystemBUID</key><string>$systemBuid</string>" +
                 "</dict>"
         }
