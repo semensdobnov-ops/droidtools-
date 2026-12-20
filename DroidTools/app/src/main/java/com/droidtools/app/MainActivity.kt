@@ -1011,6 +1011,7 @@ class MainActivity : Activity() {
         val frontColour = colour(value("DeviceColor"), "передняя сторона")
         val enclosureColour = colour(value("DeviceEnclosureColor"), "корпус")
         val enclosureRgb = rgbColour(value("DeviceEnclosureRGBColor"))
+        val frontRgb = rgbColour(value("DeviceRGBColor"))
         val fmi = value("FMMEnabled")?.let {
             if (it.equals("true", true)) "Включено" else "Выключено"
         } ?: "Не проверено — требуется доступ к защищённым данным"
@@ -1051,11 +1052,16 @@ class MainActivity : Activity() {
             append("\n\nЦВЕТ И КОРПУС")
             append("\nПередняя сторона (DeviceColor): ").append(frontColour)
             append("\nКорпус (DeviceEnclosureColor): ").append(enclosureColour)
+            append("\nRGB передней стороны/стекла: ").append(frontRgb ?: shown("DeviceRGBColor"))
             append("\nRGB корпуса: ").append(enclosureRgb ?: shown("DeviceEnclosureRGBColor"))
             append("\nЦвет задней панели (DeviceBackingColor): ").append(shown("DeviceBackingColor"))
             append("\nЦвет стекла (DeviceCoverGlassColor): ").append(shown("DeviceCoverGlassColor"))
             append("\nЦвет корпуса (DeviceHousingColor): ").append(shown("DeviceHousingColor"))
             append("\nМатериал корпуса: ").append(shown("DeviceEnclosureMaterial"))
+            append("\nМатериал заднего стекла: ").append(shown("DeviceBackGlassMaterial"))
+            append("\nМатериал переднего стекла: ").append(shown("DeviceCoverGlassMaterial"))
+            append("\nНеобработанный цвет корпуса: ").append(shown("DeviceHousingColorUncooked"))
+            append("\nПолитика цветового профиля: ").append(shown("DeviceColorMapPolicy"))
             append("\n\nАККУМУЛЯТОР")
             append("\nЗаряд: ").append(battery?.let { "$it%" } ?: "Не предоставлен")
             append("\nЗаряжается: ").append(charging ?: "Не предоставлено")
