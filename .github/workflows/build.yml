@@ -88,16 +88,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.5-Signed-APK
+          name: DroidTools-0.11.6-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.5
-          name: DroidTools 0.11.5
-          body: "DroidTools 0.11.5. Fixes modern iOS pairing by opening Lockdown StartSession with the saved PairRecord first; ValidatePair is no longer sent on modern iOS, and Pair is only requested after an explicit InvalidHostID response. Protected Lockdown information queries now run after an authenticated session is opened, over TLS when required. Device-action status now shows the failing stage. Groups restart, shutdown, Recovery and DFU guidance into one menu. Restart/shutdown use Apple's diagnostics relay; Recovery uses Lockdown EnterRecovery. DFU still requires the physical button sequence. Real-device validation is required."
+          tag_name: v0.11.6
+          name: DroidTools 0.11.6
+          body: "DroidTools 0.11.6. Keeps USB photo access and fixes the blank device summary during Lockdown checks: the preparation stage now queries DeviceName, DeviceClass, ProductType, ProductVersion, BuildVersion and HardwareModel before attempting authenticated StartSession/TLS. The UI displays these basic details immediately while the protected session continues. This does not claim TLS or all protected diagnostics are fixed; real-device validation required."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
