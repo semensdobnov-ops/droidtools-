@@ -374,8 +374,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         peer_mux_tx = get_be16(response + 12);
         peer_seq = get_be32(response + 20);
         flags = response[29];
-        size_t key_key_payload_offset = 16 + tcp_header_length;
-        size_t key_key_payload_length_received_received = packet_length - key_key_payload_offset;
+        size_t key_payload_offset = 16 + tcp_header_length;
+        size_t key_payload_length_received = packet_length - key_payload_offset;
         if (flags & 0x04) {
             fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_RESET_BY_DEVICE\n");
             return -23;
