@@ -12,6 +12,7 @@
 #define MUX_SUBCLASS 0xfe
 #define MUX_PROTOCOL 0x02
 #define RX_CAPACITY 4096
+#define LOCKDOWN_STREAM_CAPACITY (128U * 1024U)
 
 struct rx_state {
     int done;
@@ -423,7 +424,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     if (rc != 0) return rc;
     *send_seq += payload_length;
 
-    unsigned char stream[32768];
+    unsigned char stream[LOCKDOWN_STREAM_CAPACITY];
     unsigned char response[RX_CAPACITY];
     size_t stream_length = 0;
     uint32_t expected_length = 0;
@@ -488,6 +489,213 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     memcpy(out, stream + 4, expected_length);
     out[expected_length] = '\0';
     return 0;
+}
+
+
+/* Decode the small set of XML entities used in Lockdown string values. */
+static void lockdown_xml_text(const char *source, size_t length,
+                              char *target, size_t capacity) {
+    size_t out = 0;
+    for (size_t i = 0; i < length && out + 1 < capacity; ) {
+        if (source[i] == '&') {
+            const char *entity = source + i;
+            size_t remaining = length - i;
+            char decoded = 0;
+            size_t consumed = 0;
+            if (remaining >= 5 && !strncmp(entity, "&amp;", 5)) { decoded = '&'; consumed = 5; }
+            else if (remaining >= 4 && !strncmp(entity, "&lt;", 4)) { decoded = '<'; consumed = 4; }
+            else if (remaining >= 4 && !strncmp(entity, "&gt;", 4)) { decoded = '>'; consumed = 4; }
+            else if (remaining >= 6 && !strncmp(entity, "&quot;", 6)) { decoded = '"'; consumed = 6; }
+            else if (remaining >= 6 && !strncmp(entity, "&apos;", 6)) { decoded = '\''; consumed = 6; }
+            if (consumed) {
+                target[out++] = decoded;
+                i += consumed;
+                continue;
+            }
+        }
+        unsigned char ch = (unsigned char)source[i++];
+        if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+        if (ch >= 0x20) target[out++] = (char)ch;
+    }
+    target[out] = '\0';
+}
+
+/* Find the end of one plist array/dictionary, including nested containers. */
+static const char *lockdown_skip_container(const char *start, const char *tag) {
+    char open_tag[24], close_tag[24];
+    snprintf(open_tag, sizeof(open_tag), "<%s>", tag);
+    snprintf(close_tag, sizeof(close_tag), "</%s>", tag);
+    const size_t open_length = strlen(open_tag);
+    const size_t close_length = strlen(close_tag);
+    const char *cursor = start;
+    int depth = 0;
+    while (*cursor) {
+        const char *open = strstr(cursor, open_tag);
+        const char *close = strstr(cursor, close_tag);
+        if (!close) return NULL;
+        if (open && open < close) {
+            depth++;
+            cursor = open + open_length;
+        } else {
+            depth--;
+            cursor = close + close_length;
+            if (depth == 0) return cursor;
+        }
+    }
+    return NULL;
+}
+
+/* Log the top-level entries of a GetValue response dictionary. Scalar values
+ * are preserved; compound values and binary data are represented by type/size. */
+static int lockdown_log_value_dictionary(const char *xml, const char *prefix) {
+    if (!xml || !prefix) return 0;
+    const char *value_key = strstr(xml, "<key>Value</key>");
+    const char *dict = value_key ? strstr(value_key, "<dict>") : NULL;
+    if (!dict) return 0;
+
+    int count = 0;
+    const char *cursor = dict + strlen("<dict>");
+    while (*cursor) {
+        while (*cursor == ' ' || *cursor == '\r' || *cursor == '\n' || *cursor == '\t') cursor++;
+        if (!strncmp(cursor, "</dict>", 7)) break;
+        if (strncmp(cursor, "<key>", 5)) {
+            const char *next = strchr(cursor, '<');
+            if (!next || next == cursor) break;
+            cursor = next;
+            continue;
+        }
+
+        const char *key_end = strstr(cursor + 5, "</key>");
+        if (!key_end) break;
+        char key[160];
+        lockdown_xml_text(cursor + 5, (size_t)(key_end - (cursor + 5)), key, sizeof(key));
+        cursor = key_end + strlen("</key>");
+        while (*cursor == ' ' || *cursor == '\r' || *cursor == '\n' || *cursor == '\t') cursor++;
+
+        char value[1024] = "";
+        const char *value_end = NULL;
+        const char *type = NULL;
+        if (!strncmp(cursor, "<true/>", 7) || !strncmp(cursor, "<true />", 8)) {
+            strcpy(value, "true");
+            cursor += cursor[6] == '/' ? 7 : 8;
+            type = "bool";
+        } else if (!strncmp(cursor, "<false/>", 8) || !strncmp(cursor, "<false />", 9)) {
+            strcpy(value, "false");
+            cursor += cursor[7] == '/' ? 8 : 9;
+            type = "bool";
+        } else if (!strncmp(cursor, "<string>", 8)) {
+            const char *start = cursor + 8;
+            value_end = strstr(start, "</string>");
+            if (!value_end) break;
+            lockdown_xml_text(start, (size_t)(value_end - start), value, sizeof(value));
+            cursor = value_end + strlen("</string>");
+            type = "string";
+        } else if (!strncmp(cursor, "<integer>", 9)) {
+            const char *start = cursor + 9;
+            value_end = strstr(start, "</integer>");
+            if (!value_end) break;
+            lockdown_xml_text(start, (size_t)(value_end - start), value, sizeof(value));
+            cursor = value_end + strlen("</integer>");
+            type = "integer";
+        } else if (!strncmp(cursor, "<real>", 6)) {
+            const char *start = cursor + 6;
+            value_end = strstr(start, "</real>");
+            if (!value_end) break;
+            lockdown_xml_text(start, (size_t)(value_end - start), value, sizeof(value));
+            cursor = value_end + strlen("</real>");
+            type = "real";
+        } else if (!strncmp(cursor, "<date>", 6)) {
+            const char *start = cursor + 6;
+            value_end = strstr(start, "</date>");
+            if (!value_end) break;
+            lockdown_xml_text(start, (size_t)(value_end - start), value, sizeof(value));
+            cursor = value_end + strlen("</date>");
+            type = "date";
+        } else if (!strncmp(cursor, "<data>", 6)) {
+            const char *start = cursor + 6;
+            value_end = strstr(start, "</data>");
+            if (!value_end) break;
+            snprintf(value, sizeof(value), "[data: %zu base64 chars]",
+                     (size_t)(value_end - start));
+            cursor = value_end + strlen("</data>");
+            type = "data";
+        } else if (!strncmp(cursor, "<dict>", 6)) {
+            const char *end = lockdown_skip_container(cursor, "dict");
+            if (!end) break;
+            strcpy(value, "[dictionary]");
+            cursor = end;
+            type = "dict";
+        } else if (!strncmp(cursor, "<array>", 7)) {
+            const char *end = lockdown_skip_container(cursor, "array");
+            if (!end) break;
+            strcpy(value, "[array]");
+            cursor = end;
+            type = "array";
+        } else if (!strncmp(cursor, "<string/>", 9)) {
+            strcpy(value, "");
+            cursor += 9;
+            type = "string";
+        } else {
+            const char *next = strchr(cursor, '>');
+            if (!next) break;
+            cursor = next + 1;
+            continue;
+        }
+
+        if (key[0]) {
+            fprintf(stdout, "%s key=%s value=%s type=%s\n", prefix, key, value, type);
+            count++;
+        }
+    }
+    return count;
+}
+
+/* GetValue without a Key returns the complete dictionary that Lockdown is
+ * willing to expose in this session. This is the broadest unpaired query. */
+static int lockdown_get_dictionary_values(libusb_device_handle *handle,
+                                          uint8_t endpoint_in, uint8_t endpoint_out,
+                                          uint16_t *peer_mux_tx, uint16_t source_port,
+                                          uint16_t lockdown_port, uint32_t *send_seq,
+                                          uint32_t *recv_next, uint16_t packet_id,
+                                          const char *domain) {
+    char request[1024];
+    if (domain && domain[0]) {
+        snprintf(request, sizeof(request),
+                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                 "<plist version=\"1.0\"><dict>"
+                 "<key>Label</key><string>DroidTools</string>"
+                 "<key>Request</key><string>GetValue</string>"
+                 "<key>Domain</key><string>%s</string>"
+                 "</dict></plist>", domain);
+    } else {
+        snprintf(request, sizeof(request),
+                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                 "<plist version=\"1.0\"><dict>"
+                 "<key>Label</key><string>DroidTools</string>"
+                 "<key>Request</key><string>GetValue</string>"
+                 "</dict></plist>");
+    }
+
+    char response[LOCKDOWN_STREAM_CAPACITY + 1];
+    const int rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out,
+                                          peer_mux_tx, source_port, lockdown_port,
+                                          send_seq, recv_next, packet_id,
+                                          request, response, sizeof(response));
+    const char *prefix = (domain && domain[0])
+        ? (strcmp(domain, "com.apple.mobile.battery") == 0
+            ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.mobile.battery"
+            : "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.disk_usage")
+        : "LOCKDOWN_GETVALUE";
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_GETVALUE_DICTIONARY_TRANSPORT_ERROR domain=%s code=%d\n",
+                (domain && domain[0]) ? domain : "default", rc);
+        return rc;
+    }
+
+    const int count = lockdown_log_value_dictionary(response, prefix);
+    fprintf(stdout, "LOCKDOWN_GETVALUE_DICTIONARY_OK domain=%s count=%d\n",
+            (domain && domain[0]) ? domain : "default", count);
+    return count > 0 ? 0 : 1;
 }
 
 static int lockdown_response_success(const char *xml, const char *expected_verb) {
@@ -940,26 +1148,62 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
     /* Some basic values may be readable before pairing. Probe each independently
        so one protected key does not prevent the remaining diagnostics. */
-    const char *basic_keys[] = {
-        "DeviceName", "ProductType", "ProductVersion", "SerialNumber",
-        "InternationalMobileEquipmentIdentity", "BatteryCurrentCapacity",
-        "BatteryIsCharging", "BatteryHealth", "FMMEnabled",
-        "DeviceColor", "DeviceEnclosureColor", "ActivationState"
-    };
     uint16_t next_packet_id = 7;
-    for (size_t i = 0; i < sizeof(basic_keys) / sizeof(basic_keys[0]); ++i) {
-        int value_rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
-                                          &peer_mux_tx, source_port, lockdown_port,
-                                          &send_seq, &recv_next, next_packet_id,
-                                          basic_keys[i]);
-        if (value_rc == 0) {
-            fprintf(stdout, "LOCKDOWN_GETVALUE_OK key=%s\n", basic_keys[i]);
-        } else {
-            fprintf(stdout, "LOCKDOWN_GETVALUE_UNAVAILABLE key=%s code=%d\n",
-                    basic_keys[i], value_rc);
+
+    /* First ask Lockdown for every unpaired value it is willing to expose.
+       This is faster and substantially broader than querying only a hard-coded
+       short list of keys. */
+    int all_values_rc = lockdown_get_dictionary_values(
+        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        &send_seq, &recv_next, next_packet_id, NULL
+    );
+    next_packet_id += 2;
+
+    /* Older iOS builds may reject the dictionary request. Keep the known-key
+       probes as a fallback so the basic identity fields remain available. */
+    if (all_values_rc != 0) {
+        const char *fallback_keys[] = {
+            "DeviceName", "DeviceClass", "ProductName", "ProductType", "ProductVersion",
+            "BuildVersion", "HardwareModel", "HardwarePlatform", "ModelNumber", "RegionInfo",
+            "SerialNumber", "InternationalMobileEquipmentIdentity",
+            "InternationalMobileEquipmentIdentity2", "BatteryCurrentCapacity",
+            "BatteryIsCharging", "BatteryHealth", "FMMEnabled", "DeviceColor",
+            "DeviceEnclosureColor", "DeviceBackingColor", "DeviceCoverGlassColor",
+            "DeviceHousingColor", "DeviceEnclosureRGBColor", "DeviceEnclosureMaterial",
+            "ActivationState", "BoardId", "ChipID", "UniqueChipID", "CPUArchitecture",
+            "BasebandVersion", "BasebandSerialNumber", "WiFiAddress", "BluetoothAddress",
+            "EthernetAddress", "TelephonyCapability", "ProductionSOC", "HasSiDP",
+            "PasswordProtected", "UniqueDeviceID"
+        };
+        for (size_t i = 0; i < sizeof(fallback_keys) / sizeof(fallback_keys[0]); ++i) {
+            int value_rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
+                                              &peer_mux_tx, source_port, lockdown_port,
+                                              &send_seq, &recv_next, next_packet_id,
+                                              fallback_keys[i]);
+            if (value_rc == 0) {
+                fprintf(stdout, "LOCKDOWN_GETVALUE_OK key=%s\n", fallback_keys[i]);
+            } else {
+                fprintf(stdout, "LOCKDOWN_GETVALUE_UNAVAILABLE key=%s code=%d\n",
+                        fallback_keys[i], value_rc);
+            }
+            next_packet_id += 2;
         }
-        next_packet_id += 2;
     }
+
+    /* These Lockdown domains can expose extra battery-health and storage data
+       that does not always appear in the global value dictionary. */
+    int battery_values_rc = lockdown_get_dictionary_values(
+        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        &send_seq, &recv_next, next_packet_id, "com.apple.mobile.battery"
+    );
+    next_packet_id += 2;
+    int storage_values_rc = lockdown_get_dictionary_values(
+        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        &send_seq, &recv_next, next_packet_id, "com.apple.disk_usage"
+    );
+    next_packet_id += 2;
+    fprintf(stdout, "LOCKDOWN_EXTENDED_INFO_RESULT all=%d battery=%d storage=%d\n",
+            all_values_rc, battery_values_rc, storage_values_rc);
 
     if (pair_record_path && pair_record_path[0]) {
         char *pair_record_dict = read_pair_record_dict(pair_record_path);
