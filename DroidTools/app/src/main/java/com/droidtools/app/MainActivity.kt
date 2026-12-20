@@ -1048,11 +1048,12 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
 
         ioExecutor.execute {
-            // Stage 1: open a clean usbmux session and read DevicePublicKey.
-            // PairRecordStore.prepare checks the fingerprint, so an old record
-            // from another iPhone is never sent to the connected device.
+            // Stage 1 is intentionally preparation-only: obtain this device's
+            // public key without running the full unpaired information sweep.
+            // The complete sweep is performed once, after the saved PairRecord
+            // has opened an authenticated Lockdown session.
             var result = try {
-                runNativeUsbMuxProbe(device)
+                runNativeUsbMuxProbe(device, action = "prepare")
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
@@ -1086,6 +1087,16 @@ class MainActivity : Activity() {
                 }
             } else {
                 result += "\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
+                // Preserve whatever basic, unpaired information is still
+                // available when DevicePublicKey cannot be read.
+                try {
+                    result += "\nBASIC_INFORMATION_FALLBACK_BEGIN\n" +
+                        runNativeUsbMuxProbe(device) +
+                        "\nBASIC_INFORMATION_FALLBACK_END"
+                } catch (e: Exception) {
+                    result += "\nBASIC_INFORMATION_FALLBACK_FAILED " +
+                        e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
+                }
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
