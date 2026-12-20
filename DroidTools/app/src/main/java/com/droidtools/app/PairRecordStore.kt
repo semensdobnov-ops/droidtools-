@@ -45,7 +45,10 @@ internal object PairRecordStore {
         val deviceKeyFingerprint: String,
         val hostId: String,
         val systemBuid: String,
-        val pairRecordXml: String
+        val pairRecordXml: String,
+        // Ephemeral TLS material; the stored PairRecord remains AES-GCM encrypted.
+        // This value is written only to a short-lived app-private file for the root helper.
+        val tlsCredentialsPem: String
     )
 
     private const val PREFS = "droidtools_pairing_v1"
@@ -114,7 +117,8 @@ internal object PairRecordStore {
             deviceKeyFingerprint = fingerprint,
             hostId = record.hostId,
             systemBuid = record.systemBuid,
-            pairRecordXml = record.toPairRecordXml()
+            pairRecordXml = record.toPairRecordXml(),
+            tlsCredentialsPem = record.toTlsCredentialsPem()
         )
     }
 
@@ -152,6 +156,18 @@ internal object PairRecordStore {
         val hostCertificate: ByteArray,
         val deviceCertificate: ByteArray
     ) {
+        fun toTlsCredentialsPem(): String {
+            fun pem(label: String, value: ByteArray): String {
+                val body = Base64.encodeToString(value, Base64.NO_WRAP)
+                    .chunked(64).joinToString("\n")
+                return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
+            }
+            // Lockdown's TLS client identity is RootCertificate + RootPrivateKey,
+            // matching libimobiledevice. The private key is PKCS#8 encoded.
+            return pem("CERTIFICATE", rootCertificate) +
+                pem("PRIVATE KEY", rootPrivateKey)
+        }
+
         fun toPairRecordXml(): String {
             fun pem(value: ByteArray): ByteArray {
                 val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
@@ -281,7 +297,8 @@ internal object PairRecordStore {
             deviceKeyFingerprint = record.deviceKeyFingerprint,
             hostId = record.hostId,
             systemBuid = record.systemBuid,
-            pairRecordXml = record.toPairRecordXml()
+            pairRecordXml = record.toPairRecordXml(),
+            tlsCredentialsPem = record.toTlsCredentialsPem()
         )
     }
 
