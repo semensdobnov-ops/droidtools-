@@ -6,6 +6,12 @@
 #include <string.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <limits.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/pk.h>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
 
 #define APPLE_VID 0x05ac
 #define MUX_CLASS 0xff
@@ -683,6 +689,548 @@ static int lockdown_start_session(libusb_device_handle *handle,
         fprintf(stdout, "LOCKDOWN_START_SESSION_PLAINTEXT_ALLOWED\n");
     }
     return 0;
+}
+
+
+/*
+ * Lockdown switches the existing usbmux TCP byte stream to TLS immediately
+ * after a successful StartSession when EnableSessionSSL is true. The TLS
+ * client identity is RootCertificate + RootPrivateKey from the encrypted
+ * Android PairRecord. Credentials are supplied through a short-lived 0600
+ * file and are never printed to the diagnostic log.
+ */
+struct lockdown_tls_transport {
+    libusb_device_handle *handle;
+    uint8_t endpoint_in;
+    uint8_t endpoint_out;
+    uint16_t *peer_mux_tx;
+    uint16_t source_port;
+    uint16_t lockdown_port;
+    uint32_t *send_seq;
+    uint32_t *recv_next;
+    uint16_t next_mux_packet_id;
+    unsigned char pending[RX_CAPACITY];
+    size_t pending_length;
+    size_t pending_offset;
+};
+
+struct lockdown_tls_session {
+    struct lockdown_tls_transport transport;
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config config;
+    mbedtls_entropy_context entropy;
+    mbedtls_ctr_drbg_context ctr_drbg;
+    mbedtls_x509_crt client_certificate;
+    mbedtls_pk_context client_private_key;
+};
+
+static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transport,
+                                         const unsigned char *data, size_t length) {
+    const size_t max_segment = 1200;
+    while (length > 0) {
+        size_t chunk = length > max_segment ? max_segment : length;
+        size_t mux_length = 36 + chunk;
+        unsigned char *packet = (unsigned char *)calloc(1, mux_length);
+        if (!packet) return MBEDTLS_ERR_SSL_ALLOC_FAILED;
+
+        put_be32(packet, 6);
+        put_be32(packet + 4, (uint32_t)mux_length);
+        put_be32(packet + 8, 0xfeedface);
+        put_be16(packet + 12, transport->next_mux_packet_id++);
+        put_be16(packet + 14, *transport->peer_mux_tx);
+        put_be16(packet + 16, transport->source_port);
+        put_be16(packet + 18, transport->lockdown_port);
+        put_be32(packet + 20, *transport->send_seq);
+        put_be32(packet + 24, *transport->recv_next);
+        packet[28] = 0x50;
+        packet[29] = 0x10; /* Keep the same ACK-only data-frame dialect as QueryType. */
+        put_be16(packet + 30, 0x0200);
+        memcpy(packet + 36, data, chunk);
+
+        int rc = send_packet(transport->handle, transport->endpoint_out,
+                             packet, (int)mux_length);
+        free(packet);
+        if (rc != 0) {
+            print_libusb_error("send Lockdown TLS TCP payload", rc);
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+        *transport->send_seq += (uint32_t)chunk;
+        data += chunk;
+        length -= chunk;
+    }
+    return 0;
+}
+
+static int lockdown_tls_net_send(void *context, const unsigned char *buffer,
+                                 size_t length) {
+    struct lockdown_tls_transport *transport =
+        (struct lockdown_tls_transport *)context;
+    if (!transport || (!buffer && length) || length > INT_MAX)
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    if (length == 0) return 0;
+    int rc = lockdown_tls_send_tcp_payload(transport, buffer, length);
+    return rc == 0 ? (int)length : rc;
+}
+
+static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
+                                 size_t length) {
+    struct lockdown_tls_transport *transport =
+        (struct lockdown_tls_transport *)context;
+    if (!transport || !buffer || length == 0)
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+
+    if (transport->pending_offset < transport->pending_length) {
+        size_t available = transport->pending_length - transport->pending_offset;
+        size_t copied = available < length ? available : length;
+        memcpy(buffer, transport->pending + transport->pending_offset, copied);
+        transport->pending_offset += copied;
+        if (transport->pending_offset == transport->pending_length) {
+            transport->pending_offset = 0;
+            transport->pending_length = 0;
+        }
+        return (int)copied;
+    }
+
+    unsigned char frame[RX_CAPACITY];
+    for (int attempt = 0; attempt < 48; ++attempt) {
+        int transferred = 0;
+        int rc = read_mux_tcp_packet(
+            transport->handle, transport->endpoint_in, frame,
+            (int)sizeof(frame), &transferred, transport->peer_mux_tx,
+            "read Lockdown TLS TCP payload"
+        );
+        if (rc != 0) {
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_READ_FAILED rc=%d\n", rc);
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+        if (transferred < 36 || get_be32(frame) != 6 ||
+            get_be32(frame + 8) != 0xfaceface) {
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_BAD_FRAME bytes=%d\n", transferred);
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+
+        uint32_t packet_length = get_be32(frame + 4);
+        uint8_t tcp_header_length = (uint8_t)((frame[28] >> 4) * 4);
+        if (tcp_header_length < 20 ||
+            packet_length < (uint32_t)(16 + tcp_header_length) ||
+            packet_length > (uint32_t)transferred) {
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_BAD_TCP_HEADER\n");
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+
+        uint32_t peer_seq = get_be32(frame + 20);
+        uint8_t flags = frame[29];
+        size_t payload_offset = 16 + tcp_header_length;
+        size_t payload_length = packet_length - payload_offset;
+        if (flags & 0x04) {
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\n");
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+
+        if (payload_length > 0 && peer_seq == *transport->recv_next) {
+            if (payload_length > sizeof(transport->pending)) {
+                fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_SEGMENT_TOO_LARGE bytes=%zu\n", payload_length);
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
+            memcpy(transport->pending, frame + payload_offset, payload_length);
+            transport->pending_length = payload_length;
+            *transport->recv_next += (uint32_t)payload_length;
+        } else if (payload_length > 0 && peer_seq > *transport->recv_next) {
+            /* Out-of-order segment: acknowledge the next byte we still need. */
+            (void)send_mux_tcp(transport->handle, transport->endpoint_out,
+                               transport->next_mux_packet_id++,
+                               *transport->peer_mux_tx, transport->source_port,
+                               transport->lockdown_port, *transport->send_seq,
+                               *transport->recv_next, 0x10);
+            continue;
+        }
+
+        if (flags & 0x01) {
+            *transport->recv_next += 1;
+        }
+        if (payload_length > 0 || (flags & 0x01)) {
+            rc = send_mux_tcp(transport->handle, transport->endpoint_out,
+                              transport->next_mux_packet_id++,
+                              *transport->peer_mux_tx, transport->source_port,
+                              transport->lockdown_port, *transport->send_seq,
+                              *transport->recv_next, 0x10);
+            if (rc != 0) {
+                print_libusb_error("acknowledge Lockdown TLS TCP payload", rc);
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
+        }
+        if (transport->pending_length > 0) {
+            size_t copied = transport->pending_length < length
+                ? transport->pending_length : length;
+            memcpy(buffer, transport->pending, copied);
+            transport->pending_offset = copied;
+            if (transport->pending_offset == transport->pending_length) {
+                transport->pending_offset = 0;
+                transport->pending_length = 0;
+            }
+            return (int)copied;
+        }
+        if (flags & 0x01) return 0;
+    }
+    return MBEDTLS_ERR_SSL_TIMEOUT;
+}
+
+static int lockdown_tls_read_file(const char *path, char **out,
+                                  size_t *out_length) {
+    if (!path || !*path || !out || !out_length) return -1;
+    FILE *file = fopen(path, "rb");
+    if (!file) return -1;
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
+    long length = ftell(file);
+    if (length <= 0 || length > 32768) { fclose(file); return -1; }
+    rewind(file);
+    char *buffer = (char *)calloc(1, (size_t)length + 1);
+    if (!buffer) { fclose(file); return -1; }
+    size_t got = fread(buffer, 1, (size_t)length, file);
+    fclose(file);
+    if (got != (size_t)length) {
+        memset(buffer, 0, (size_t)length + 1);
+        free(buffer);
+        return -1;
+    }
+    *out = buffer;
+    *out_length = got;
+    return 0;
+}
+
+static void lockdown_tls_session_free(struct lockdown_tls_session *session) {
+    if (!session) return;
+    mbedtls_ssl_free(&session->ssl);
+    mbedtls_ssl_config_free(&session->config);
+    mbedtls_x509_crt_free(&session->client_certificate);
+    mbedtls_pk_free(&session->client_private_key);
+    mbedtls_ctr_drbg_free(&session->ctr_drbg);
+    mbedtls_entropy_free(&session->entropy);
+}
+
+static int lockdown_tls_enable(struct lockdown_tls_session *session,
+                               libusb_device_handle *handle,
+                               uint8_t endpoint_in, uint8_t endpoint_out,
+                               uint16_t *peer_mux_tx, uint16_t source_port,
+                               uint16_t lockdown_port, uint32_t *send_seq,
+                               uint32_t *recv_next, uint16_t initial_packet_id,
+                               const char *credentials_path) {
+    if (!session || !credentials_path || !*credentials_path) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CREDENTIALS_MISSING\n");
+        return -1;
+    }
+    memset(session, 0, sizeof(*session));
+    mbedtls_ssl_init(&session->ssl);
+    mbedtls_ssl_config_init(&session->config);
+    mbedtls_entropy_init(&session->entropy);
+    mbedtls_ctr_drbg_init(&session->ctr_drbg);
+    mbedtls_x509_crt_init(&session->client_certificate);
+    mbedtls_pk_init(&session->client_private_key);
+
+    char *credentials = NULL;
+    size_t credentials_length = 0;
+    if (lockdown_tls_read_file(credentials_path, &credentials, &credentials_length) != 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CREDENTIALS_FILE_UNREADABLE\n");
+        return -1;
+    }
+
+    const char *cert_start = strstr(credentials, "-----BEGIN CERTIFICATE-----");
+    const char *cert_end = cert_start ? strstr(cert_start, "-----END CERTIFICATE-----") : NULL;
+    const char *key_start = strstr(credentials, "-----BEGIN PRIVATE KEY-----");
+    const char *key_end = key_start ? strstr(key_start, "-----END PRIVATE KEY-----") : NULL;
+    if (!cert_start || !cert_end || !key_start || !key_end) {
+        memset(credentials, 0, credentials_length);
+        free(credentials);
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_FIELDS_MISSING\n");
+        return -1;
+    }
+
+    size_t cert_length = (size_t)(cert_end + strlen("-----END CERTIFICATE-----") - cert_start);
+    char *certificate_pem = (char *)calloc(1, cert_length + 2);
+    size_t key_length = (size_t)(key_end + strlen("-----END PRIVATE KEY-----") - key_start);
+    char *private_key_pem = (char *)calloc(1, key_length + 2);
+    if (!certificate_pem || !private_key_pem) {
+        free(certificate_pem);
+        free(private_key_pem);
+        memset(credentials, 0, credentials_length);
+        free(credentials);
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_ALLOC_FAILED\n");
+        return -1;
+    }
+    memcpy(certificate_pem, cert_start, cert_length);
+    memcpy(private_key_pem, key_start, key_length);
+
+    int rc = mbedtls_ctr_drbg_seed(
+        &session->ctr_drbg, mbedtls_entropy_func, &session->entropy,
+        (const unsigned char *)"DroidTools Lockdown TLS", 23
+    );
+    if (rc == 0) {
+        rc = mbedtls_x509_crt_parse(
+            &session->client_certificate,
+            (const unsigned char *)certificate_pem, cert_length + 1
+        );
+    }
+    if (rc == 0) {
+        rc = mbedtls_pk_parse_key(
+            &session->client_private_key,
+            (const unsigned char *)private_key_pem, key_length + 1,
+            NULL, 0, mbedtls_ctr_drbg_random, &session->ctr_drbg
+        );
+    }
+
+    memset(credentials, 0, credentials_length);
+    memset(certificate_pem, 0, cert_length + 2);
+    memset(private_key_pem, 0, key_length + 2);
+    free(credentials);
+    free(certificate_pem);
+    free(private_key_pem);
+
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=CREDENTIAL_PARSE_ERROR code=%d\n", rc);
+        return rc;
+    }
+
+    rc = mbedtls_ssl_config_defaults(
+        &session->config, MBEDTLS_SSL_IS_CLIENT,
+        MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT
+    );
+    if (rc == 0) {
+        mbedtls_ssl_conf_rng(&session->config, mbedtls_ctr_drbg_random, &session->ctr_drbg);
+        /* Match libimobiledevice: the paired root certificate is presented as
+           the client identity; Lockdown's peer certificate is not PKI-verified. */
+        mbedtls_ssl_conf_authmode(&session->config, MBEDTLS_SSL_VERIFY_NONE);
+        rc = mbedtls_ssl_conf_own_cert(
+            &session->config, &session->client_certificate,
+            &session->client_private_key
+        );
+    }
+    if (rc == 0) rc = mbedtls_ssl_setup(&session->ssl, &session->config);
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CONFIG_ERROR code=%d\n", rc);
+        return rc;
+    }
+
+    session->transport.handle = handle;
+    session->transport.endpoint_in = endpoint_in;
+    session->transport.endpoint_out = endpoint_out;
+    session->transport.peer_mux_tx = peer_mux_tx;
+    session->transport.source_port = source_port;
+    session->transport.lockdown_port = lockdown_port;
+    session->transport.send_seq = send_seq;
+    session->transport.recv_next = recv_next;
+    session->transport.next_mux_packet_id = initial_packet_id;
+    mbedtls_ssl_set_bio(&session->ssl, &session->transport,
+                        lockdown_tls_net_send, lockdown_tls_net_recv, NULL);
+
+    for (int attempt = 0; attempt < 96; ++attempt) {
+        rc = mbedtls_ssl_handshake(&session->ssl);
+        if (rc == 0) {
+            fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_OK version=%s cipher=%s\n",
+                    mbedtls_ssl_get_version(&session->ssl),
+                    mbedtls_ssl_get_ciphersuite(&session->ssl));
+            return 0;
+        }
+        if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE)
+            continue;
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_HANDSHAKE_ERROR code=%d\n", rc);
+        return rc;
+    }
+
+    fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_HANDSHAKE_RETRY_LIMIT\n");
+    return MBEDTLS_ERR_SSL_TIMEOUT;
+}
+
+static int lockdown_tls_write_all(mbedtls_ssl_context *ssl,
+                                  const unsigned char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        int rc = mbedtls_ssl_write(ssl, data + offset, length - offset);
+        if (rc > 0) {
+            offset += (size_t)rc;
+            continue;
+        }
+        if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE)
+            continue;
+        return rc == 0 ? MBEDTLS_ERR_SSL_INTERNAL_ERROR : rc;
+    }
+    return 0;
+}
+
+static int lockdown_tls_read_exact(mbedtls_ssl_context *ssl,
+                                   unsigned char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        int rc = mbedtls_ssl_read(ssl, data + offset, length - offset);
+        if (rc > 0) {
+            offset += (size_t)rc;
+            continue;
+        }
+        if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE)
+            continue;
+        return rc == 0 ? MBEDTLS_ERR_SSL_CONN_EOF : rc;
+    }
+    return 0;
+}
+
+static int lockdown_exchange_xml_tls(mbedtls_ssl_context *ssl,
+                                     const char *plist_xml,
+                                     char *out, size_t out_capacity) {
+    if (!ssl || !plist_xml || !out || out_capacity < 2) return -1;
+    size_t plist_length = strlen(plist_xml);
+    if (plist_length == 0 || plist_length > LOCKDOWN_STREAM_CAPACITY ||
+        plist_length > UINT32_MAX) return -1;
+
+    unsigned char length_prefix[4];
+    put_be32(length_prefix, (uint32_t)plist_length);
+    int rc = lockdown_tls_write_all(ssl, length_prefix, sizeof(length_prefix));
+    if (rc == 0) rc = lockdown_tls_write_all(
+        ssl, (const unsigned char *)plist_xml, plist_length
+    );
+    if (rc != 0) return rc;
+
+    rc = lockdown_tls_read_exact(ssl, length_prefix, sizeof(length_prefix));
+    if (rc != 0) return rc;
+    uint32_t response_length = get_be32(length_prefix);
+    if (response_length == 0 || (size_t)response_length + 1 > out_capacity ||
+        response_length > LOCKDOWN_STREAM_CAPACITY) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+    rc = lockdown_tls_read_exact(ssl, (unsigned char *)out, response_length);
+    if (rc != 0) return rc;
+    out[response_length] = '\0';
+    return 0;
+}
+
+static int lockdown_tls_get_dictionary_values(mbedtls_ssl_context *ssl,
+                                              const char *domain) {
+    char request[1024];
+    if (domain && domain[0]) {
+        int n = snprintf(request, sizeof(request),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>GetValue</string>"
+            "<key>Domain</key><string>%s</string>"
+            "</dict></plist>", domain);
+        if (n <= 0 || (size_t)n >= sizeof(request)) return -1;
+    } else {
+        snprintf(request, sizeof(request),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>GetValue</string>"
+            "</dict></plist>");
+    }
+
+    char response[LOCKDOWN_STREAM_CAPACITY + 1];
+    int rc = lockdown_exchange_xml_tls(ssl, request, response, sizeof(response));
+    const char *prefix = (domain && strcmp(domain, "com.apple.mobile.battery") == 0)
+        ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.mobile.battery"
+        : ((domain && *domain)
+            ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.disk_usage"
+            : "LOCKDOWN_GETVALUE");
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_GETVALUE_DICTIONARY_FAILED domain=%s code=%d\n",
+                domain && *domain ? domain : "default", rc);
+        return rc;
+    }
+    int count = lockdown_log_value_dictionary(response, prefix);
+    fprintf(stdout, "LOCKDOWN_TLS_GETVALUE_DICTIONARY_OK domain=%s count=%d\n",
+            domain && *domain ? domain : "default", count);
+    return count > 0 ? 0 : 1;
+}
+
+static int lockdown_tls_get_value(mbedtls_ssl_context *ssl, const char *key) {
+    char request[768];
+    int n = snprintf(request, sizeof(request),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>GetValue</string>"
+        "<key>Key</key><string>%s</string>"
+        "</dict></plist>", key);
+    if (n <= 0 || (size_t)n >= sizeof(request)) return -1;
+
+    char response[8192];
+    int rc = lockdown_exchange_xml_tls(ssl, request, response, sizeof(response));
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s tls_error=%d\n", key, rc);
+        return rc;
+    }
+    const char *error_key = strstr(response, "<key>Error</key>");
+    if (error_key) {
+        const char *error_value = strstr(error_key, "<string>");
+        if (error_value) {
+            error_value += 8;
+            const char *end = strstr(error_value, "</string>");
+            if (end) fprintf(stdout, "LOCKDOWN_GETVALUE key=%s error=%.*s\n",
+                             key, (int)(end - error_value), error_value);
+        }
+        return 1;
+    }
+    const char *value_key = strstr(response, "<key>Value</key>");
+    if (!value_key) return 1;
+
+    const char *types[] = {"string", "integer", "real", "date"};
+    const char *type = NULL, *value_start = NULL, *value_end = NULL;
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+        char open[32], close[32];
+        snprintf(open, sizeof(open), "<%s>", types[i]);
+        snprintf(close, sizeof(close), "</%s>", types[i]);
+        value_start = strstr(value_key, open);
+        value_end = value_start ? strstr(value_start + strlen(open), close) : NULL;
+        if (value_start && value_end) {
+            type = types[i];
+            value_start += strlen(open);
+            break;
+        }
+    }
+    if (type && value_start && value_end) {
+        char value[1024];
+        lockdown_xml_text(value_start, (size_t)(value_end - value_start),
+                          value, sizeof(value));
+        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s type=%s value=%s\n",
+                key, type, value);
+        return 0;
+    }
+    if (strstr(value_key, "<true/>") || strstr(value_key, "<true />")) {
+        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s type=bool value=true\n", key);
+        return 0;
+    }
+    if (strstr(value_key, "<false/>") || strstr(value_key, "<false />")) {
+        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s type=bool value=false\n", key);
+        return 0;
+    }
+    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_scalar_or_unavailable\n", key);
+    return 1;
+}
+
+static int lockdown_tls_probe_known_values(mbedtls_ssl_context *ssl) {
+    static const char *keys[] = {
+        "SerialNumber", "InternationalMobileEquipmentIdentity",
+        "InternationalMobileEquipmentIdentity2", "MobileEquipmentIdentifier", "MEID",
+        "DeviceColor", "DeviceRGBColor", "DeviceColorMapPolicy",
+        "DeviceEnclosureColor", "DeviceEnclosureRGBColor", "DeviceBackingColor",
+        "DeviceBackGlassMaterial", "DeviceCoverGlassColor", "DeviceCoverGlassMaterial",
+        "DeviceHousingColor", "DeviceHousingColorUncooked", "DeviceStingHousingColor",
+        "DeviceEnclosureMaterial", "BatteryCurrentCapacity", "CurrentCapacity",
+        "BatteryIsCharging", "IsCharging", "BatteryHealth", "CycleCount",
+        "BatteryCycleCount", "MaximumCapacityPercent", "MaximumCapacity",
+        "DesignCapacity", "NominalChargeCapacity", "BatteryDesignCapacity",
+        "AppleRawMaxCapacity", "AppleRawCurrentCapacity", "BatteryHealthMetric",
+        "BasebandVersion", "BasebandSerialNumber", "WiFiAddress",
+        "BluetoothAddress", "EthernetAddress", "TelephonyCapability",
+        "ActivationState", "FMMEnabled", "PasswordProtected",
+        "TotalDataCapacity", "TotalDataAvailable", "UniqueDeviceID",
+        "ProductVersion"
+    };
+    int successes = 0;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        if (lockdown_tls_get_value(ssl, keys[i]) == 0) successes++;
+    }
+    fprintf(stdout, "LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=%d total=%zu\n",
+            successes, sizeof(keys) / sizeof(keys[0]));
+    return successes;
 }
 
 /* Find the end of one plist array/dictionary, including nested containers. */
