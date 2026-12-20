@@ -1538,7 +1538,8 @@ static int perform_lockdown_device_action(
     libusb_device_handle *handle, uint8_t endpoint_in, uint8_t endpoint_out,
     uint16_t *peer_mux_tx, uint16_t lockdown_source_port, uint16_t lockdown_port,
     uint32_t *lockdown_send_seq, uint32_t *lockdown_recv_next,
-    uint16_t packet_id, const char *action, const char *tls_credentials_path) {
+    uint16_t packet_id, const char *action, const char *tls_credentials_path,
+    int lockdown_ssl_required, struct lockdown_tls_session *lockdown_tls) {
 
     char response[8192];
     if (strcmp(action, "recovery") == 0) {
@@ -1548,11 +1549,21 @@ static int perform_lockdown_device_action(
             "<key>Label</key><string>DroidTools</string>"
             "<key>Request</key><string>EnterRecovery</string>"
             "</dict></plist>";
-        int rc = lockdown_exchange_xml(
-            handle, endpoint_in, endpoint_out, peer_mux_tx,
-            lockdown_source_port, lockdown_port,
-            lockdown_send_seq, lockdown_recv_next, packet_id,
-            request, response, sizeof(response));
+        int rc;
+        if (lockdown_ssl_required) {
+            if (!lockdown_tls) {
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=recovery reason=LOCKDOWN_TLS_SESSION_MISSING\n");
+                return -1;
+            }
+            rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, request,
+                                           response, sizeof(response));
+        } else {
+            rc = lockdown_exchange_xml(
+                handle, endpoint_in, endpoint_out, peer_mux_tx,
+                lockdown_source_port, lockdown_port,
+                lockdown_send_seq, lockdown_recv_next, packet_id,
+                request, response, sizeof(response));
+        }
         if (rc != 0) {
             fprintf(stdout, "DEVICE_ACTION_FAILED action=recovery stage=lockdown_transport code=%d\n", rc);
             return rc;
@@ -1587,12 +1598,22 @@ static int perform_lockdown_device_action(
                  "<key>Request</key><string>StartService</string>"
                  "<key>Service</key><string>%s</string>"
                  "</dict></plist>", service_names[i]);
-        int rc = lockdown_exchange_xml(
-            handle, endpoint_in, endpoint_out, peer_mux_tx,
-            lockdown_source_port, lockdown_port,
-            lockdown_send_seq, lockdown_recv_next,
-            (uint16_t)(packet_id + (uint16_t)(i * 4U)),
-            start_request, response, sizeof(response));
+        int rc;
+        if (lockdown_ssl_required) {
+            if (!lockdown_tls) {
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=LOCKDOWN_TLS_SESSION_MISSING\n", action);
+                return -1;
+            }
+            rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, start_request,
+                                           response, sizeof(response));
+        } else {
+            rc = lockdown_exchange_xml(
+                handle, endpoint_in, endpoint_out, peer_mux_tx,
+                lockdown_source_port, lockdown_port,
+                lockdown_send_seq, lockdown_recv_next,
+                (uint16_t)(packet_id + (uint16_t)(i * 4U)),
+                start_request, response, sizeof(response));
+        }
         if (rc != 0) {
             fprintf(stdout, "DEVICE_ACTION_START_SERVICE_TRANSPORT_ERROR code=%d\n", rc);
             return rc;
@@ -2175,13 +2196,51 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             7, action_pair_record
         );
         fprintf(stdout, "DEVICE_ACTION_PAIR_VALIDATION_RESULT=%d\n", pair_rc);
-        int action_rc = pair_rc == 0
-            ? perform_lockdown_device_action(
+        int action_rc = pair_rc;
+        if (pair_rc == 0) {
+            int session_ssl_required = 0;
+            int session_rc = lockdown_start_session(
                 handle, endpoint_in, endpoint_out, &peer_mux_tx,
                 source_port, lockdown_port, &send_seq, &recv_next,
-                220, device_action, tls_credentials_path)
-            : pair_rc;
-        if (pair_rc != 0) {
+                200, action_pair_record, &session_ssl_required
+            );
+            fprintf(stdout,
+                    "DEVICE_ACTION_LOCKDOWN_SESSION_RESULT rc=%d ssl_required=%d\n",
+                    session_rc, session_ssl_required);
+            if (session_rc != 0) {
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=lockdown_start_session code=%d\n",
+                        device_action, session_rc);
+                action_rc = session_rc;
+            } else if (session_ssl_required) {
+                struct lockdown_tls_session lockdown_tls;
+                int tls_rc = lockdown_tls_enable(
+                    &lockdown_tls, handle, endpoint_in, endpoint_out,
+                    &peer_mux_tx, source_port, lockdown_port,
+                    &send_seq, &recv_next, 202, tls_credentials_path
+                );
+                if (tls_rc == 0) {
+                    action_rc = perform_lockdown_device_action(
+                        handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                        source_port, lockdown_port, &send_seq, &recv_next,
+                        202, device_action, tls_credentials_path,
+                        1, &lockdown_tls
+                    );
+                    (void)mbedtls_ssl_close_notify(&lockdown_tls.ssl);
+                } else {
+                    fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=lockdown_tls code=%d\n",
+                            device_action, tls_rc);
+                    action_rc = tls_rc;
+                }
+                lockdown_tls_session_free(&lockdown_tls);
+            } else {
+                action_rc = perform_lockdown_device_action(
+                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                    source_port, lockdown_port, &send_seq, &recv_next,
+                    202, device_action, tls_credentials_path,
+                    0, NULL
+                );
+            }
+        } else {
             fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=pairing code=%d\n",
                     device_action, pair_rc);
         }
