@@ -1378,9 +1378,10 @@ class MainActivity : Activity() {
                 else -> "Не подтверждено"
             }
             val sessionState = when {
+                normalized.contains("LOCKDOWN_START_SESSION_OK") ->
+                    if (normalized.contains("LOCKDOWN_START_SESSION_REJECTED")) "Сессия создана после проверки PairRecord" else "Сессия создана"
                 normalized.contains("LOCKDOWN_START_SESSION_REJECTED") -> "iOS отклонила StartSession"
                 normalized.contains("LOCKDOWN_START_SESSION_FAILED") -> "StartSession не завершён"
-                normalized.contains("LOCKDOWN_START_SESSION_OK") -> "Сессия создана"
                 else -> "Не получен ответ"
             }
             val tlsState = when {
@@ -1395,8 +1396,14 @@ class MainActivity : Activity() {
             append("\nЗащищённый канал: ").append(tlsState)
             val probeResult = Regex("LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=(\\d+) total=(\\d+)")
                 .findAll(normalized).lastOrNull()
+            val tlsProbeResult = Regex("LOCKDOWN_TLS_PROBE_COMPLETE success=(\\d+) total=(\\d+)")
+                .findAll(normalized).lastOrNull()
             append("\nДополнительные индивидуальные запросы: ")
-                .append(probeResult?.let { "${it.groupValues[1]} из ${it.groupValues[2]} получено" } ?: "не выполнялись")
+                .append(
+                    probeResult?.let { "${it.groupValues[1]} из ${it.groupValues[2]} получено" }
+                        ?: tlsProbeResult?.let { "${it.groupValues[1]} из ${it.groupValues[2]} получено через TLS" }
+                        ?: "не выполнялись"
+                )
             append("\n\n«Не получено» означает, что iOS не вернула поле в текущем сеансе; это не доказывает отсутствие функции или блокировки.")
         }
     }
