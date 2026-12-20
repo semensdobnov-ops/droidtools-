@@ -307,7 +307,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
         const char *value_end = value_start ? strstr(value_start + 8, "</string>") : NULL;
         if (value_start && value_end) {
             value_start += 8;
-            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\\n",
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
                     key, (int)(value_end - value_start), value_start);
             return 0;
         }
@@ -315,20 +315,20 @@ static int lockdown_get_value(libusb_device_handle *handle,
         value_end = value_start ? strstr(value_start + 9, "</integer>") : NULL;
         if (value_start && value_end) {
             value_start += 9;
-            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\\n",
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
                     key, (int)(value_end - value_start), value_start);
             return 0;
         }
         if (strstr(value_key, "<true/>") || strstr(value_key, "<true />")) {
-            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=true\\n", key);
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=true\n", key);
             return 0;
         }
         if (strstr(value_key, "<false/>") || strstr(value_key, "<false />")) {
-            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=false\\n", key);
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=false\n", key);
             return 0;
         }
     }
-    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_string_or_unavailable\\n", key);
+    fprintf(stdout, "LOCKDOWN_GETVALUE key=%s returned_non_string_or_unavailable\n", key);
     return 1;
 }
 
