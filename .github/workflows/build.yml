@@ -67,16 +67,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.8.8-Signed-APK
+          name: DroidTools-0.8.9-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.8.8
-          name: DroidTools 0.8.8
-          body: "DroidTools 0.8.8. Fixes Lockdown GetValue parsing when native output contains escaped line separators, renders device fields on separate lines, and expands iPhone model-name mapping. The diagnostic journal remains available. Pair/ValidatePair and TLS are still not implemented. Signed with the persistent DroidTools signing key."
+          tag_name: v0.8.9
+          name: DroidTools 0.8.9
+          body: "DroidTools 0.8.9. Adds a native Lockdown ValidatePair → Pair → ValidatePair exchange over the existing usbmux TCP transport using the encrypted Android Keystore PairRecord. Persists a stable SystemBUID for the DroidTools installation and shows explicit pairing status. StartSession, TLS, and protected field retrieval remain next steps. Signed with the persistent DroidTools signing key."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
