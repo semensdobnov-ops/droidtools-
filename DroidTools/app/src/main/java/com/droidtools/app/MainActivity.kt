@@ -57,7 +57,7 @@ class MainActivity : Activity() {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (device != null && granted) {
                         currentAppleDevice = device
-                        showAppleDevice(device, "iPhone обнаружен · запускаю автоматическую USB-проверку…")
+                        showAppleDevice(device, "Устройство Apple обнаружено · запускаю USB-проверку…")
                         checkAppleMuxInterface()
                     } else {
                         currentAppleDevice = null
@@ -69,9 +69,9 @@ class MainActivity : Activity() {
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
                     status.text = "iPhone отключён"
-                    deviceInfo.text = "Подключи iPhone через USB-C — Lightning."
-                    deviceTitle.text = "iPhone не подключён"
-                    deviceSubtitle.text = "Подключи iPhone для чтения характеристик"
+                    deviceInfo.text = "Подключи iPhone или iPad по USB."
+                    deviceTitle.text = "Устройство Apple не подключено"
+                    deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
                     deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
                 }
             }
@@ -290,7 +290,7 @@ class MainActivity : Activity() {
             setTextColor(if (darkTheme) Color.rgb(151, 164, 207) else Color.rgb(126, 135, 164))
         })
         deviceTitle = TextView(this).apply {
-            text = "iPhone не подключён"
+            text = "Устройство Apple не подключено"
             textSize = 19f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
@@ -298,7 +298,7 @@ class MainActivity : Activity() {
         }
         summaryHeading.addView(deviceTitle)
         deviceSubtitle = TextView(this).apply {
-            text = "Подключи iPhone для чтения характеристик"
+            text = "Подключи iPhone или iPad для чтения характеристик"
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(3), 0, 0)
@@ -370,7 +370,7 @@ class MainActivity : Activity() {
         val toolsHeading = sectionTitle("Инструменты", "TOOLS")
         page.addView(toolsHeading)
         toolsTarget = toolsHeading
-        val primaryAction = actionButton("Найти iPhone через USB", true).apply { setOnClickListener { readIphoneInfo() } }
+        val primaryAction = actionButton("Найти устройство Apple через USB", true).apply { setOnClickListener { readIphoneInfo() } }
         page.addView(primaryAction, matchWrap())
         probeButton = actionButton("Проверить USB-интерфейс", false).apply {
             isEnabled = false
@@ -525,9 +525,9 @@ class MainActivity : Activity() {
             currentAppleDevice = null
             infoAttemptedDeviceId = null
             setProbeEnabled(false)
-            status.text = "iPhone пока не обнаружен"
-            deviceTitle.text = "iPhone не подключён"
-            deviceSubtitle.text = "Подключи iPhone для чтения характеристик"
+            status.text = "Устройство Apple пока не обнаружено"
+            deviceTitle.text = "Устройство Apple не подключено"
+            deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
             deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
@@ -539,13 +539,13 @@ class MainActivity : Activity() {
         if (usbManager.hasPermission(apple)) {
             currentAppleDevice = apple
             setProbeEnabled(true)
-            showAppleDevice(apple, "iPhone обнаружен · запускаю автоматическую USB-проверку…")
+            showAppleDevice(apple, "Устройство Apple обнаружено · запускаю USB-проверку…")
             checkAppleMuxInterface()
         } else {
             currentAppleDevice = null
             setProbeEnabled(false)
             status.text = "iPhone обнаружен · ожидается разрешение"
-            deviceTitle.text = "iPhone обнаружен"
+            deviceTitle.text = "Устройство Apple обнаружено"
             deviceSubtitle.text = "Ожидается разрешение Android на USB-доступ"
             val intent = Intent(permissionAction).setPackage(packageName)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -819,7 +819,7 @@ class MainActivity : Activity() {
         }
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
-        deviceTitle.text = "iPhone обнаружен"
+        deviceTitle.text = "Устройство Apple обнаружено"
         deviceSubtitle.text = "Получаю доступные характеристики через Lockdown…"
         deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
         deviceSummary.text = "iPhone обнаружен. Получаю доступные характеристики…\nЗащищённые сведения появятся после pairing и TLS."
@@ -973,9 +973,15 @@ class MainActivity : Activity() {
         }
 
         val productType = value("ProductType")
-        val model = AppleModelDatabase.marketingName(productType)
-            ?: productType
-            ?: "Модель не получена"
+        val model = when (productType?.substringBefore('-')) {
+            "iPad13,18" -> "iPad (10-го поколения, Wi-Fi)"
+            "iPad13,19" -> "iPad (10-го поколения, Wi-Fi + Cellular)"
+            "iPhone12,8" -> "iPhone SE (2-го поколения)"
+            "iPhone14,6" -> "iPhone SE (3-го поколения)"
+            else -> AppleModelDatabase.marketingName(productType)
+                ?: productType
+                ?: "Модель не получена"
+        }
         val appleModelNumber = AppleModelDatabase.regulatoryModelNumbers(productType)
 
         val name = shown("DeviceName")
