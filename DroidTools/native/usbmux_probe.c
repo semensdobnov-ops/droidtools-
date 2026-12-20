@@ -135,6 +135,68 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
     put_be16(packet + 30, 0x0200);
     return send_packet(handle, endpoint_out, packet, sizeof(packet));
 }
+/* Read one complete usbmux v2 TCP frame. The device may emit a short
+ * 20-byte MUX control frame after SETUP; it is not a TCP SYN/ACK and must
+ * not be mistaken for a truncated TCP packet. Skip non-TCP mux frames. */
+static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in,
+                               unsigned char *buffer, int capacity,
+                               int *transferred, const char *where) {
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        int got = 0;
+        int rc = libusb_bulk_transfer(handle, endpoint_in, buffer, capacity,
+                                      &got, 7000);
+        if (rc != 0) {
+            print_libusb_error(where, rc);
+            return rc;
+        }
+        if (got < 8) {
+            fprintf(stderr, "LOCKDOWN_MUX_SHORT_HEADER bytes=%d prefix=", got);
+            for (int i = 0; i < got; ++i) fprintf(stderr, "%02x", buffer[i]);
+            fprintf(stderr, "\\n");
+            continue;
+        }
+        uint32_t protocol = get_be32(buffer);
+        uint32_t declared = get_be32(buffer + 4);
+        if (protocol != 6) {
+            fprintf(stdout, "LOCKDOWN_MUX_SKIP protocol=%u declared=%u bytes=%d prefix=",
+                    protocol, declared, got);
+            for (int i = 0; i < got && i < 20; ++i) fprintf(stdout, "%02x", buffer[i]);
+            fprintf(stdout, "\\n");
+            continue;
+        }
+        if (got < 16) {
+            fprintf(stderr, "LOCKDOWN_TCP_MUX_HEADER_SHORT bytes=%d\\n", got);
+            continue;
+        }
+        uint32_t magic = get_be32(buffer + 8);
+        if (magic != 0xfeedface || declared < 36 || declared > (uint32_t)capacity) {
+            fprintf(stderr, "LOCKDOWN_TCP_BAD_MUX_HEADER magic=0x%08x declared=%u bytes=%d prefix=",
+                    magic, declared, got);
+            for (int i = 0; i < got && i < 20; ++i) fprintf(stderr, "%02x", buffer[i]);
+            fprintf(stderr, "\\n");
+            return LIBUSB_ERROR_IO;
+        }
+        while ((uint32_t)got < declared) {
+            int more = 0;
+            rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
+                                      (int)declared - got, &more, 7000);
+            if (rc != 0 || more <= 0) {
+                fprintf(stderr, "LOCKDOWN_TCP_FRAME_INCOMPLETE declared=%u received=%d\\n", declared, got);
+                return rc != 0 ? rc : LIBUSB_ERROR_IO;
+            }
+            got += more;
+        }
+        if ((uint32_t)got != declared) {
+            fprintf(stderr, "LOCKDOWN_TCP_FRAME_LENGTH_MISMATCH declared=%u received=%d\\n", declared, got);
+            return LIBUSB_ERROR_IO;
+        }
+        *transferred = got;
+        return 0;
+    }
+    fprintf(stderr, "LOCKDOWN_MUX_NO_TCP_FRAME after=16 packets\\n");
+    return LIBUSB_ERROR_TIMEOUT;
+}
+
 /* Exchange a first Lockdown plist request over the usbmux TCP stream.
  * This deliberately stops before Pair/ValidatePair and TLS. */
 static int probe_lockdown_tcp(libusb_device_handle *handle,
@@ -149,12 +211,10 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         print_libusb_error("send Lockdown TCP SYN", rc);
         return -1;
     }
-    rc = libusb_bulk_transfer(handle, endpoint_in, response,
-                              (int)sizeof(response), &transferred, 7000);
-    if (rc != 0) {
-        print_libusb_error("read Lockdown TCP SYN-ACK", rc);
-        return -2;
-    }
+    rc = read_mux_tcp_packet(handle, endpoint_in, response,
+                                 (int)sizeof(response), &transferred,
+                                 "read Lockdown TCP SYN-ACK");
+    if (rc != 0) return -2;
     if (transferred < 36) {
         fprintf(stderr, "LOCKDOWN_TCP_SHORT_PACKET bytes=%d\n", transferred);
         return -3;
@@ -240,12 +300,10 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t expected_length = 0;
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
-        rc = libusb_bulk_transfer(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, 5000);
-        if (rc != 0) {
-            print_libusb_error("read Lockdown QueryType response", rc);
-            return -8;
-        }
+        rc = read_mux_tcp_packet(handle, endpoint_in, response,
+                                     (int)sizeof(response), &transferred,
+                                     "read Lockdown QueryType response");
+        if (rc != 0) return -8;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
             fprintf(stderr, "LOCKDOWN_RESPONSE_BAD_FRAME bytes=%d\n", transferred);
@@ -352,12 +410,10 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     int key_reply_complete = 0;
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
-        rc = libusb_bulk_transfer(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, 5000);
-        if (rc != 0) {
-            print_libusb_error("read Lockdown DevicePublicKey response", rc);
-            return -20;
-        }
+        rc = read_mux_tcp_packet(handle, endpoint_in, response,
+                                     (int)sizeof(response), &transferred,
+                                     "read Lockdown DevicePublicKey response");
+        if (rc != 0) return -20;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
             fprintf(stderr, "LOCKDOWN_DEVICE_PUBLIC_KEY_BAD_FRAME bytes=%d\n", transferred);
