@@ -699,6 +699,9 @@ static int lockdown_start_session(libusb_device_handle *handle,
  * Android PairRecord. Credentials are supplied through a short-lived 0600
  * file and are never printed to the diagnostic log.
  */
+/* Implemented below the plist container helpers; used by the TLS request path. */
+static int lockdown_log_value_dictionary(const char *xml, const char *prefix);
+
 struct lockdown_tls_transport {
     libusb_device_handle *handle;
     uint8_t endpoint_in;
