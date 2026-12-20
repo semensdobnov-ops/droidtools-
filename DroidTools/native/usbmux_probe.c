@@ -574,24 +574,24 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
                                      send_seq, recv_next, first_packet_id,
                                      pair_record_dict, "Pair");
     if (rc == 0) {
-        fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED\\n");
+        fprintf(stdout, "LOCKDOWN_PAIRING_TRUSTED\n");
         return 0;
     }
     if (rc < 0) {
-        fprintf(stdout, "LOCKDOWN_PAIR_ABORTED_TRANSPORT rc=%d\\n", rc);
+        fprintf(stdout, "LOCKDOWN_PAIR_ABORTED_TRANSPORT rc=%d\n", rc);
         return rc;
     }
 
-    fprintf(stdout, "LOCKDOWN_PAIR_REJECTED_TRY_VALIDATEPAIR\\n");
+    fprintf(stdout, "LOCKDOWN_PAIR_REJECTED_TRY_VALIDATEPAIR\n");
     rc = lockdown_send_pair_verb(handle, endpoint_in, endpoint_out,
                                  peer_mux_tx, source_port, lockdown_port,
                                  send_seq, recv_next, (uint16_t)(first_packet_id + 2),
                                  pair_record_dict, "ValidatePair");
     if (rc == 0) {
-        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\\n");
+        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID\n");
         return 0;
     }
-    fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_FAILED\\n");
+    fprintf(stdout, "LOCKDOWN_VALIDATEPAIR_FAILED\n");
     return rc;
 }
 
