@@ -987,6 +987,7 @@ class MainActivity : Activity() {
         val name = shown("DeviceName")
         val version = shown("ProductVersion")
         val build = shown("BuildVersion")
+        val osName = if (productType?.startsWith("iPad") == true) "iPadOS" else "iOS"
         val serial = shown("SerialNumber", "Недоступен в текущей сессии")
         val imei = shown("InternationalMobileEquipmentIdentity")
         val imei2 = shown("InternationalMobileEquipmentIdentity2")
@@ -1043,7 +1044,7 @@ class MainActivity : Activity() {
         deviceTitle.text = model
         deviceSubtitle.text = listOfNotNull(
             name.takeIf { it != "Не получено" },
-            version.takeIf { it != "Не получено" }?.let { "iOS $it" },
+            version.takeIf { it != "Не получено" }?.let { "$osName $it" },
             build.takeIf { it != "Не получено" }?.let { "сборка $it" }
         ).joinToString(" · ").ifBlank { "Устройство Apple обнаружено · часть сведений ограничена" }
 
@@ -1051,8 +1052,8 @@ class MainActivity : Activity() {
             append("Модель: ").append(model)
             if (productType != null) append(" (").append(productType).append(')')
             append("\nИмя устройства: ").append(name)
-            append("\niOS: ").append(version)
-            append("\nСборка iOS: ").append(build)
+            append("\n").append(osName).append(": ").append(version)
+            append("\nСборка ").append(osName).append(": ").append(build)
             append("\nКласс устройства: ").append(shown("DeviceClass"))
             append("\nАппаратная модель: ").append(shown("HardwareModel"))
             append("\nАппаратная платформа: ").append(shown("HardwarePlatform"))
