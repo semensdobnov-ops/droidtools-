@@ -853,6 +853,10 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
+                                result.contains("PAIR_RECORD_READY_NEXT_SCAN") -> {
+                                    status.text = "PairRecord готов · повтори поиск для сопряжения"
+                                    deviceInfo.text = "Данные пары сохранены. Нажми «Найти iPhone через USB» ещё раз — теперь Pair/ValidatePair будет выполнен в том же USBMux-сеансе, без повторного запуска транспорта. Оставь iPhone разблокированным.\\n$result"
+                                }
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
                                     status.text = "Сопряжение iPhone подтверждено"
