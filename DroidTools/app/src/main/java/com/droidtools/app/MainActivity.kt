@@ -1104,7 +1104,32 @@ class MainActivity : Activity() {
             append("\nАктивация: ").append(activation)
             append("\nFMI / Activation Lock: ").append(fmi)
             append("\nЗащита паролем: ").append(passwordProtected)
-            append("\n\nНе все поля доступны в неавторизованной Lockdown-сессии. «Не получено» означает, что iPhone не вернул поле; это не доказывает отсутствие функции или блокировки.")
+            append("\n\nСОСТОЯНИЕ ДОСТУПА")
+            val pairingState = when {
+                normalized.contains("LOCKDOWN_PAIRING_TRUSTED") -> "Сопряжение подтверждено"
+                normalized.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> "Сопряжение уже было подтверждено"
+                normalized.contains("LOCKDOWN_PAIR_FAILED") || normalized.contains("LOCKDOWN_VALIDATEPAIR_FAILED") -> "Сопряжение не подтверждено"
+                else -> "Не подтверждено"
+            }
+            val sessionState = when {
+                normalized.contains("LOCKDOWN_START_SESSION_REJECTED") -> "iOS отклонила StartSession"
+                normalized.contains("LOCKDOWN_START_SESSION_FAILED") -> "StartSession не завершён"
+                normalized.contains("LOCKDOWN_START_SESSION_OK") -> "Сессия создана"
+                else -> "Не получен ответ"
+            }
+            val tlsState = when {
+                normalized.contains("LOCKDOWN_START_SESSION_TLS_REQUIRED") -> "Требуется TLS — защищённый обмен пока не завершён"
+                normalized.contains("LOCKDOWN_START_SESSION_PLAINTEXT_ALLOWED") -> "TLS не требуется для этой сессии"
+                else -> "Не определено"
+            }
+            append("\nСопряжение: ").append(pairingState)
+            append("\nLockdown-сессия: ").append(sessionState)
+            append("\nЗащищённый канал: ").append(tlsState)
+            val probeResult = Regex("LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=(\\d+) total=(\\d+)")
+                .findAll(normalized).lastOrNull()
+            append("\nДополнительные индивидуальные запросы: ")
+                .append(probeResult?.let { "\${it.groupValues[1]} из \${it.groupValues[2]} получено" } ?: "не выполнялись")
+            append("\n\n«Не получено» означает, что iOS не вернула поле в текущем сеансе; это не доказывает отсутствие функции или блокировки.")
         }
     }
 
