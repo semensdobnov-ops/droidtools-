@@ -916,13 +916,13 @@ class MainActivity : Activity() {
                 else "LOCKDOWN_GETVALUE_DOMAIN domain=" + Regex.escape(domain)
             val pattern = "(?m)^" + prefix + " key=" + Regex.escape(key) +
                 " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
-            val found = Regex(pattern).find(normalized)?.groupValues?.get(1)
+            val found = Regex(pattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
             if (found != null || domain != null) return found
 
             val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
                 Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
-            return Regex(domainPattern).find(normalized)?.groupValues?.get(1)
+            return Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
         }
 
