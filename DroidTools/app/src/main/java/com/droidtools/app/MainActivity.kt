@@ -879,6 +879,9 @@ class MainActivity : Activity() {
                             status.text = "USBMux отвечает · проверка Lockdown"
                             deviceInfo.text = "USBMux handshake прошёл успешно.\n$result\n\nTCP-подключение к Lockdown пока не подтверждено. На следующем этапе проверим ответ службы и причину отказа."
                         }
+                    } else if (result.contains("LIBUSB_ERROR_BUSY") && result.contains("libusb_set_configuration")) {
+                        status.text = "USB-конфигурация занята системой Android"
+                        deviceInfo.text = "DroidTools остановился до обмена USBMux и Lockdown: Android удерживает один из USB-интерфейсов и не разрешает переключить конфигурацию iPhone. Запрос Pair не отправлялся, поэтому окно доверия сейчас не вызывается. В журнале ниже показаны попытки отсоединить драйверы и повторить переключение.\n\n$result"
                     } else {
                         status.text = "Не удалось согласовать usbmux"
                         deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\n\n$result\n\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
