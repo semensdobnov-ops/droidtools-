@@ -740,7 +740,11 @@ class MainActivity : Activity() {
         return hasBulkIn && hasBulkOut
     }
 
-    private fun runNativeUsbMuxProbe(device: UsbDevice, pairRecordXml: String? = null): String {
+    private fun runNativeUsbMuxProbe(
+        device: UsbDevice,
+        pairRecordXml: String? = null,
+        tlsCredentialsPem: String? = null
+    ): String {
         val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
             ?: throw IllegalStateException("Не удалось определить USB bus/device из ${device.deviceName}")
         val bus = match.groupValues[1].toIntOrNull()
@@ -764,20 +768,40 @@ class MainActivity : Activity() {
         val dir = nativeDir.absolutePath
         val binPath = binary.absolutePath
         val rootDir = "/data/local/tmp/droidtools"
+        if (pairRecordXml != null && tlsCredentialsPem.isNullOrBlank()) {
+            throw IllegalArgumentException("Для Lockdown Pair требуется временный TLS-набор PairRecord")
+        }
         val pairRecordFile = if (pairRecordXml != null) {
-            File(filesDir, "pair-record-request.xml").apply { writeText(pairRecordXml, Charsets.UTF_8) }
+            File(filesDir, "pair-record-request.xml").apply {
+                writeText(pairRecordXml, Charsets.UTF_8)
+                setReadable(false, false)
+                setReadable(true, true)
+            }
+        } else null
+        val tlsCredentialsFile = if (tlsCredentialsPem != null) {
+            File(filesDir, "lockdown-tls-credentials.pem").apply {
+                writeText(tlsCredentialsPem, Charsets.US_ASCII)
+                setReadable(false, false)
+                setReadable(true, true)
+                setWritable(false, false)
+                setWritable(true, true)
+            }
         } else null
         val pairCopyCommand = pairRecordFile?.let {
             "cp '${it.absolutePath}' '$rootDir/pair-record-request.xml' && chmod 600 '$rootDir/pair-record-request.xml' && "
         } ?: ""
+        val tlsCopyCommand = tlsCredentialsFile?.let {
+            "cp '${it.absolutePath}' '$rootDir/lockdown-tls-credentials.pem' && chmod 600 '$rootDir/lockdown-tls-credentials.pem' && "
+        } ?: ""
         val pairArgument = if (pairRecordFile != null) " '$rootDir/pair-record-request.xml'" else ""
+        val tlsArgument = if (tlsCredentialsFile != null) " '$rootDir/lockdown-tls-credentials.pem'" else ""
         val command = "mkdir -p '$rootDir' && " +
             "cp '$binPath' '$rootDir/droidmux_probe' && " +
             "cp '$dir/libusb1.0.so' '$rootDir/libusb1.0.so' && " +
-            pairCopyCommand +
+            pairCopyCommand + tlsCopyCommand +
             "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
-            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument; " +
-            "probe_exit=$?; rm -f '$rootDir/pair-record-request.xml'; exit \$probe_exit"
+            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument$tlsArgument; " +
+            "probe_exit=\$?; rm -f '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem'; exit \$probe_exit"
         val process = try {
             ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         } finally {
@@ -790,7 +814,7 @@ class MainActivity : Activity() {
             isDaemon = true
             start()
         }
-        val timeoutSeconds = if (pairRecordFile != null) 180L else 90L
+        val timeoutSeconds = if (pairRecordFile != null) 360L else 90L
         try {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -807,6 +831,7 @@ class MainActivity : Activity() {
             return "Exit code: ${process.exitValue()}\n$output"
         } finally {
             pairRecordFile?.delete()
+            tlsCredentialsFile?.delete()
         }
     }
 
@@ -853,7 +878,11 @@ class MainActivity : Activity() {
                     // Stage 2: reopen usbmux only after the record is built from
                     // this phone's public key. The VERSION reader skips pre-version
                     // MUX_PROTO_CONTROL notifications before accepting VERSION.
-                    val pairingResult = runNativeUsbMuxProbe(device, prepared.pairRecordXml)
+                    val pairingResult = runNativeUsbMuxProbe(
+                        device,
+                        prepared.pairRecordXml,
+                        prepared.tlsCredentialsPem
+                    )
                     result += "\nPAIRING_ATTEMPT_BEGIN\n$pairingResult\nPAIRING_ATTEMPT_END"
                 } catch (e: Exception) {
                     result += "\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
@@ -869,8 +898,16 @@ class MainActivity : Activity() {
                             when {
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
-                                    status.text = "Сопряжение с устройством Apple подтверждено"
-                                    deviceInfo.text = "Устройство Apple приняло Pair/ValidatePair. Запрошена Lockdown-сессия; расширенные характеристики зависят от требований TLS.\n$result"
+                                    status.text = if (result.contains("LOCKDOWN_TLS_HANDSHAKE_OK")) {
+                                        "Сопряжение и защищённый TLS-канал установлены"
+                                    } else {
+                                        "Сопряжение с устройством Apple подтверждено"
+                                    }
+                                    deviceInfo.text = if (result.contains("LOCKDOWN_TLS_HANDSHAKE_OK")) {
+                                        "Lockdown StartSession и TLS-рукопожатие завершились успешно. Теперь запрошены расширенные сведения внутри защищённого канала.\n$result"
+                                    } else {
+                                        "Устройство Apple приняло Pair/ValidatePair. Запрошена Lockdown-сессия; расширенные характеристики зависят от требований TLS.\n$result"
+                                    }
                                 }
                                 result.contains("LOCKDOWN_PAIR_WAIT_TIMEOUT") -> {
                                     status.text = "iPad не подтвердил запрос доверия за 90 секунд"
@@ -1139,6 +1176,8 @@ class MainActivity : Activity() {
                 else -> "Не получен ответ"
             }
             val tlsState = when {
+                normalized.contains("LOCKDOWN_TLS_HANDSHAKE_OK") -> "TLS установлен · защищённый обмен подтверждён"
+                normalized.contains("LOCKDOWN_TLS_HANDSHAKE_FAILED") -> "TLS не установлен · смотри техническую причину"
                 normalized.contains("LOCKDOWN_START_SESSION_TLS_REQUIRED") -> "Требуется TLS — защищённый обмен пока не завершён"
                 normalized.contains("LOCKDOWN_START_SESSION_PLAINTEXT_ALLOWED") -> "TLS не требуется для этой сессии"
                 else -> "Не определено"
