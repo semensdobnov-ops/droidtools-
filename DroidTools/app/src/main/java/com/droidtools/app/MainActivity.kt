@@ -395,7 +395,7 @@ class MainActivity : Activity() {
                         "Перезагрузить устройство",
                         "Выключить устройство",
                         "Перевести в Recovery",
-                        "Войти в DFU"
+                        "DFU · пошагово кнопками"
                     )) { _, which ->
                         when (which) {
                             0 -> confirmDeviceAction(
@@ -931,7 +931,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Вход в DFU")
             .setMessage(
-                "DFU — аппаратный режим загрузчика. Переход выполняется кнопками, а не обычной USB-командой. Подключи кабель к Samsung и оставь экран устройства чёрным.\n\n" +
+                "DFU — аппаратный режим загрузчика. Из работающей iOS его нельзя включить обычной USB-командой: здесь показана последовательность физических нажатий. Подключи кабель к Samsung и оставь экран устройства чёрным.\n\n" +
                 "iPhone SE 2020:\n" +
                 "1. Быстро нажми и отпусти «Громкость +».\n" +
                 "2. Быстро нажми и отпусти «Громкость −».\n" +
@@ -997,16 +997,34 @@ class MainActivity : Activity() {
                     when {
                         result.contains("DEVICE_ACTION_SUCCESS action=" + action) -> {
                             status.text = when (action) {
-                                "restart" -> "Команда перезагрузки принята"
-                                "shutdown" -> "Команда выключения принята"
-                                "recovery" -> "Команда перехода в Recovery принята"
-                                else -> "Команда выполнена"
+                                "restart" -> "iPhone принял команду перезагрузки"
+                                "shutdown" -> "iPhone принял команду выключения"
+                                "recovery" -> "iPhone принял команду перехода в Recovery"
+                                else -> "Команда устройства выполнена"
                             }
                         }
                         result.contains("LOCKDOWN_PAIR_WAITING_FOR_USER") -> {
-                            status.text = "Ожидается подтверждение на устройстве Apple"
+                            status.text = "Нужно подтвердить доверие на устройстве Apple"
                         }
-                        else -> status.text = "Не удалось выполнить команду устройства"
+                        result.contains("LOCKDOWN_AUTHENTICATION_FAILED_NO_PAIR_FALLBACK") -> {
+                            status.text = "Не удалось открыть Lockdown-сессию"
+                        }
+                        result.contains("stage=lockdown_tls") ||
+                            result.contains("LOCKDOWN_TLS_HANDSHAKE_FAILED") -> {
+                            status.text = "Не удалось создать защищённый TLS-канал"
+                        }
+                        result.contains("stage=start_diagnostics_service") -> {
+                            status.text = "iOS отклонила запуск службы управления"
+                        }
+                        result.contains("stage=service_tcp") ||
+                            result.contains("stage=service_tls_exchange") ||
+                            result.contains("stage=service_exchange") -> {
+                            status.text = "Сбой связи со службой управления iOS"
+                        }
+                        result.contains("DEVICE_ACTION_EXCEPTION") -> {
+                            status.text = "Ошибка запуска команды: смотри технический отчёт"
+                        }
+                        else -> status.text = "Команда не выполнена · причина указана в журнале"
                     }
                     setProbeEnabled(true)
                 }
