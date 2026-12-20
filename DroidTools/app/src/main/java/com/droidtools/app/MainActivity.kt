@@ -68,7 +68,7 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
-                    status.text = "iPhone отключён"
+                    status.text = "Устройство Apple отключено"
                     deviceInfo.text = "Подключи iPhone или iPad по USB."
                     deviceTitle.text = "Устройство Apple не подключено"
                     deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
@@ -342,7 +342,7 @@ class MainActivity : Activity() {
             setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
         }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(15); bottomMargin = dp(14) })
         deviceInfo = TextView(this).apply {
-            text = "Подключи iPhone кабелем USB-C — Lightning."
+            text = "Подключи iPhone или iPad по USB."
             textSize = 13f
             setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -532,7 +532,7 @@ class MainActivity : Activity() {
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
             } else {
-                "Найдено USB-устройств: ${devices.size}\nApple iPhone среди них нет."
+                "Найдено USB-устройств: ${devices.size}\nУстройство Apple среди них не обнаружено."
             }
             return
         }
@@ -544,7 +544,7 @@ class MainActivity : Activity() {
         } else {
             currentAppleDevice = null
             setProbeEnabled(false)
-            status.text = "iPhone обнаружен · ожидается разрешение"
+            status.text = "Устройство Apple обнаружено · ожидается разрешение"
             deviceTitle.text = "Устройство Apple обнаружено"
             deviceSubtitle.text = "Ожидается разрешение Android на USB-доступ"
             val intent = Intent(permissionAction).setPackage(packageName)
@@ -1045,7 +1045,7 @@ class MainActivity : Activity() {
             name.takeIf { it != "Не получено" },
             version.takeIf { it != "Не получено" }?.let { "iOS $it" },
             build.takeIf { it != "Не получено" }?.let { "сборка $it" }
-        ).joinToString(" · ").ifBlank { "iPhone обнаружен · часть сведений ограничена" }
+        ).joinToString(" · ").ifBlank { "Устройство Apple обнаружено · часть сведений ограничена" }
 
         deviceSummary.text = buildString {
             append("Модель: ").append(model)
