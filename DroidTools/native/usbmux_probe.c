@@ -490,13 +490,38 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     return 0;
 }
 
-static int lockdown_response_success(const char *xml) {
+static int lockdown_response_success(const char *xml, const char *expected_verb) {
+    if (!xml || !expected_verb) return 0;
+
+    /* Lockdown replies must correspond to the verb we just sent. */
+    const char *request_key = strstr(xml, "<key>Request</key>");
+    const char *request_value = request_key ? strstr(request_key, "<string>") : NULL;
+    if (!request_value) return 0;
+    request_value += strlen("<string>");
+    const char *request_end = strstr(request_value, "</string>");
+    if (!request_end ||
+        (size_t)(request_end - request_value) != strlen(expected_verb) ||
+        strncmp(request_value, expected_verb, strlen(expected_verb)) != 0) {
+        return 0;
+    }
+
+    /* Modern Lockdown versions may omit Result entirely. The upstream
+       libimobiledevice behavior treats a matching reply without Error as success. */
+    if (strstr(xml, "<key>Error</key>")) return 0;
+
     const char *result_key = strstr(xml, "<key>Result</key>");
-    if (!result_key) return 0;
+    if (!result_key) {
+        fprintf(stdout, "LOCKDOWN_%s_RESULT_FIELD_ABSENT_ASSUMED_SUCCESS\n", expected_verb);
+        return 1;
+    }
+
     const char *result_value = strstr(result_key, "<string>");
     if (!result_value) return 0;
-    result_value += 8;
-    return strncmp(result_value, "Success", 7) == 0;
+    result_value += strlen("<string>");
+    const char *result_end = strstr(result_value, "</string>");
+    if (!result_end) return 0;
+    return (size_t)(result_end - result_value) == strlen("Success") &&
+           strncmp(result_value, "Success", strlen("Success")) == 0;
 }
 
 static void lockdown_log_error(const char *prefix, const char *xml) {
@@ -550,7 +575,7 @@ static int lockdown_send_pair_verb(libusb_device_handle *handle,
         return rc;
     }
 
-    if (lockdown_response_success(response)) {
+    if (lockdown_response_success(response, verb)) {
         fprintf(stdout, "LOCKDOWN_%s_OK\n", verb);
         return 0;
     }
