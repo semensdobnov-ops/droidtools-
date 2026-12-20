@@ -135,8 +135,8 @@ internal object PairRecordStore {
         fun toPairRecordXml(): String {
             fun pem(value: ByteArray): ByteArray {
                 val encoded = Base64.encodeToString(value, Base64.NO_WRAP)
-                val body = encoded.chunked(64).joinToString("\\n")
-                return "-----BEGIN CERTIFICATE-----\\n$body\\n-----END CERTIFICATE-----\\n"
+                val body = encoded.chunked(64).joinToString("\n")
+                return "-----BEGIN CERTIFICATE-----\n$body\n-----END CERTIFICATE-----\n"
                     .toByteArray(Charsets.US_ASCII)
             }
             fun data(name: String, value: ByteArray) =
