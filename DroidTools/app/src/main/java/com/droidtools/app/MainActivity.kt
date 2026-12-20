@@ -738,7 +738,7 @@ class MainActivity : Activity() {
         return hasBulkIn && hasBulkOut
     }
 
-    private fun runNativeUsbMuxProbe(device: UsbDevice): String {
+    private fun runNativeUsbMuxProbe(device: UsbDevice, pairRecordXml: String? = null): String {
         val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
             ?: throw IllegalStateException("Не удалось определить USB bus/device из ${device.deviceName}")
         val bus = match.groupValues[1].toIntOrNull()
@@ -762,12 +762,24 @@ class MainActivity : Activity() {
         val dir = nativeDir.absolutePath
         val binPath = binary.absolutePath
         val rootDir = "/data/local/tmp/droidtools"
+        val pairRecordFile = if (pairRecordXml != null) {
+            File(filesDir, "pair-record-request.xml").apply { writeText(pairRecordXml, Charsets.UTF_8) }
+        } else null
+        val pairCopyCommand = pairRecordFile?.let {
+            "cp '${it.absolutePath}' '$rootDir/pair-record-request.xml' && chmod 600 '$rootDir/pair-record-request.xml' && "
+        } ?: ""
+        val pairArgument = if (pairRecordFile != null) " '$rootDir/pair-record-request.xml'" else ""
         val command = "mkdir -p '$rootDir' && " +
             "cp '$binPath' '$rootDir/droidmux_probe' && " +
             "cp '$dir/libusb1.0.so' '$rootDir/libusb1.0.so' && " +
+            pairCopyCommand +
             "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
-            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address"
-        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+            "export LD_LIBRARY_PATH='$rootDir' && '$rootDir/droidmux_probe' $bus $address$pairArgument"
+        val process = try {
+            ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        } finally {
+            // The helper has already received its own copy before it starts.
+        }
         val outputTask = FutureTask<String> {
             process.inputStream.bufferedReader().use { it.readText().trim() }
         }
@@ -775,16 +787,24 @@ class MainActivity : Activity() {
             isDaemon = true
             start()
         }
-        if (!process.waitFor(30, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            throw IllegalStateException("Нативная проверка USB превысила лимит 30 секунд")
+        val timeoutSeconds = if (pairRecordFile != null) 120L else 30L
+        try {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                throw IllegalStateException(
+                    if (pairRecordFile != null) "Ожидание ответа Pair/ValidatePair превысило лимит 120 секунд"
+                    else "Нативная проверка USB превысила лимит 30 секунд"
+                )
+            }
+            val output = try {
+                outputTask.get(2, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                "Не удалось прочитать вывод нативного транспорта"
+            }
+            return "Exit code: ${process.exitValue()}\n$output"
+        } finally {
+            pairRecordFile?.delete()
         }
-        val output = try {
-            outputTask.get(2, TimeUnit.SECONDS)
-        } catch (_: Exception) {
-            "Не удалось прочитать вывод нативного транспорта"
-        }
-        return "Exit code: ${process.exitValue()}\n$output"
     }
 
     private fun readIphoneInfo() {
@@ -814,6 +834,14 @@ class MainActivity : Activity() {
                 try {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
+                    runOnUiThread {
+                        if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                            status.text = "Запрашиваю доверие iPhone · Pair / ValidatePair"
+                            deviceInfo.text = "PairRecord подготовлен и защищён Android Keystore. Если на iPhone появится запрос «Доверять этому компьютеру?», нажми «Доверять» и оставь iPhone разблокированным."
+                        }
+                    }
+                    val pairingResult = runNativeUsbMuxProbe(device, prepared.pairRecordXml)
+                    result += "\\nPAIRING_ATTEMPT_BEGIN\\n$pairingResult\\nPAIRING_ATTEMPT_END"
                 } catch (e: Exception) {
                     result += "\\nPAIR_RECORD_PREPARE_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                 }
