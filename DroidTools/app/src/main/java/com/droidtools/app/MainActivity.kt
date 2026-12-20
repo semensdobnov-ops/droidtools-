@@ -906,16 +906,68 @@ class MainActivity : Activity() {
 
 
     private fun renderDeviceSummary(result: String) {
-        // Normalize both real and escaped line breaks emitted by native diagnostics.
         val normalized = result
             .replace("\\r\\n", "\n")
             .replace("\\n", "\n")
             .replace('\r', '\n')
 
-        fun value(key: String): String? {
-            val pattern = "(?m)^LOCKDOWN_GETVALUE key=" + Regex.escape(key) + " value=([^\\r\\n]*)$"
-            return Regex(pattern).find(normalized)?.groupValues?.get(1)
+        fun value(key: String, domain: String? = null): String? {
+            val prefix = if (domain == null) "LOCKDOWN_GETVALUE"
+                else "LOCKDOWN_GETVALUE_DOMAIN domain=" + Regex.escape(domain)
+            val pattern = "(?m)^" + prefix + " key=" + Regex.escape(key) +
+                " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+            val found = Regex(pattern).find(normalized)?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
+            if (found != null || domain != null) return found
+
+            val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
+                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+            return Regex(domainPattern).find(normalized)?.groupValues?.get(1)
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+        fun shown(key: String, fallback: String = "Не получено"): String =
+            value(key) ?: fallback
+
+        fun colour(raw: String?, side: String): String {
+            val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return "Не получен"
+            val lower = text.lowercase()
+            val named = mapOf(
+                "black" to "Чёрный", "white" to "Белый", "red" to "Красный",
+                "silver" to "Серебристый", "gold" to "Золотой",
+                "space gray" to "Серый космос", "space grey" to "Серый космос",
+                "midnight" to "Полночный", "starlight" to "Сияющая звезда",
+                "purple" to "Фиолетовый", "blue" to "Синий", "green" to "Зелёный",
+                "pink" to "Розовый", "yellow" to "Жёлтый", "coral" to "Коралловый"
+            )
+            if (named.containsKey(lower)) return named.getValue(lower)
+            if (Regex("^#?[0-9a-fA-F]{6}$").matches(text)) {
+                return "HEX #" + text.removePrefix("#").uppercase()
+            }
+            if (text.toLongOrNull() != null) {
+                return "код Apple $text — $side (внутреннее значение, не название цвета)"
+            }
+            return text
+        }
+
+        fun rgbColour(raw: String?): String? {
+            val numeric = raw?.trim()?.toLongOrNull() ?: return null
+            if (numeric !in 0L..0xFFFFFFL) return null
+            return "#%06X".format(numeric)
+        }
+
+        fun byteSize(raw: String?): String {
+            val bytes = raw?.trim()?.toLongOrNull() ?: return raw ?: "Не получено"
+            if (bytes < 0L) return raw ?: "Не получено"
+            val units = arrayOf("Б", "КБ", "МБ", "ГБ", "ТБ")
+            var amount = bytes.toDouble()
+            var unit = 0
+            while (amount >= 1024.0 && unit < units.lastIndex) {
+                amount /= 1024.0
+                unit++
+            }
+            return if (unit == 0) bytes.toString() + " " + units[unit]
+                else String.format(java.util.Locale.US, "%.1f %s", amount, units[unit])
         }
 
         val productType = value("ProductType")
@@ -943,40 +995,90 @@ class MainActivity : Activity() {
             "iPhone16,2" -> "iPhone 15 Pro Max"
             else -> productType ?: "Модель не получена"
         }
-        val name = value("DeviceName") ?: "Не получено"
-        val version = value("ProductVersion") ?: "Не получена"
-        val serial = value("SerialNumber") ?: "Недоступен в текущей сессии"
-        val imei = value("InternationalMobileEquipmentIdentity") ?: "Не получен"
-        val battery = value("BatteryCurrentCapacity")?.let { "$it%" } ?: "Не предоставлено Lockdown"
-        val charging = value("BatteryIsCharging")?.let {
-            if (it.equals("true", true)) "Да" else "Нет"
-        } ?: "Не предоставлено Lockdown"
-        val batteryHealth = value("BatteryHealth") ?: "Не предоставлено Lockdown"
-        val color = value("DeviceColor") ?: value("DeviceEnclosureColor") ?: "Не предоставлен Lockdown"
+
+        val name = shown("DeviceName")
+        val version = shown("ProductVersion")
+        val build = shown("BuildVersion")
+        val serial = shown("SerialNumber", "Недоступен в текущей сессии")
+        val imei = shown("InternationalMobileEquipmentIdentity")
+        val imei2 = shown("InternationalMobileEquipmentIdentity2")
+        val battery = value("BatteryCurrentCapacity")
+            ?: value("CurrentCapacity", "com.apple.mobile.battery")
+        val charging = value("BatteryIsCharging")
+            ?: value("IsCharging", "com.apple.mobile.battery")
+        val batteryHealth = value("BatteryHealth")
+            ?: value("BatteryHealth", "com.apple.mobile.battery")
+        val frontColour = colour(value("DeviceColor"), "передняя сторона")
+        val enclosureColour = colour(value("DeviceEnclosureColor"), "корпус")
+        val enclosureRgb = rgbColour(value("DeviceEnclosureRGBColor"))
         val fmi = value("FMMEnabled")?.let {
             if (it.equals("true", true)) "Включено" else "Выключено"
         } ?: "Не проверено — требуется доступ к защищённым данным"
-        val activation = value("ActivationState") ?: "Не предоставлено Lockdown"
+        val activation = shown("ActivationState", "Не предоставлено Lockdown")
+        val passwordProtected = value("PasswordProtected")?.let {
+            if (it.equals("true", true)) "Да" else "Нет"
+        } ?: "Не получено"
+        val totalStorage = value("TotalDataCapacity", "com.apple.disk_usage")
+        val freeStorage = value("TotalDataAvailable", "com.apple.disk_usage")
 
         deviceTitle.text = model
         deviceSubtitle.text = listOfNotNull(
             name.takeIf { it != "Не получено" },
-            version.takeIf { it != "Не получена" }?.let { "iOS $it" }
+            version.takeIf { it != "Не получено" }?.let { "iOS $it" },
+            build.takeIf { it != "Не получено" }?.let { "сборка $it" }
         ).joinToString(" · ").ifBlank { "iPhone обнаружен · часть сведений ограничена" }
+
         deviceSummary.text = buildString {
             append("Модель: ").append(model)
             if (productType != null) append(" (").append(productType).append(')')
-            append("\nВерсия iOS: ").append(version)
             append("\nИмя устройства: ").append(name)
+            append("\niOS: ").append(version)
+            append("\nСборка iOS: ").append(build)
+            append("\nКласс устройства: ").append(shown("DeviceClass"))
+            append("\nАппаратная модель: ").append(shown("HardwareModel"))
+            append("\nАппаратная платформа: ").append(shown("HardwarePlatform"))
+            append("\nНомер модели: ").append(shown("ModelNumber"))
+            append("\nРегиональная версия: ").append(shown("RegionInfo"))
+            append("\nАрхитектура CPU: ").append(shown("CPUArchitecture"))
+            append("\nBoard ID: ").append(shown("BoardId"))
+            append("\nChip ID: ").append(shown("ChipID"))
+            append("\nUnique Chip ID: ").append(shown("UniqueChipID"))
             append("\nСерийный номер: ").append(serial)
             append("\nIMEI: ").append(imei)
-            append("\nАккумулятор: ").append(battery)
-            append("\nЗарядка: ").append(charging)
-            append("\nСостояние АКБ: ").append(batteryHealth)
-            append("\nЦвет: ").append(color)
+            if (imei2 != "Не получено") append("\nIMEI 2: ").append(imei2)
+            append("\nMEID: ").append(shown("MobileEquipmentIdentifier"))
+            append("\nUDID: ").append(shown("UniqueDeviceID"))
+            append("\n\nЦВЕТ И КОРПУС")
+            append("\nПередняя сторона (DeviceColor): ").append(frontColour)
+            append("\nКорпус (DeviceEnclosureColor): ").append(enclosureColour)
+            append("\nRGB корпуса: ").append(enclosureRgb ?: shown("DeviceEnclosureRGBColor"))
+            append("\nЦвет задней панели (DeviceBackingColor): ").append(shown("DeviceBackingColor"))
+            append("\nЦвет стекла (DeviceCoverGlassColor): ").append(shown("DeviceCoverGlassColor"))
+            append("\nЦвет корпуса (DeviceHousingColor): ").append(shown("DeviceHousingColor"))
+            append("\nМатериал корпуса: ").append(shown("DeviceEnclosureMaterial"))
+            append("\n\nАККУМУЛЯТОР")
+            append("\nЗаряд: ").append(battery?.let { "$it%" } ?: "Не предоставлен")
+            append("\nЗаряжается: ").append(charging ?: "Не предоставлено")
+            append("\nСостояние АКБ: ").append(batteryHealth ?: "Не предоставлено")
+            append("\nКоличество циклов: ").append(shown("CycleCount"))
+            append("\nМаксимальная ёмкость: ").append(shown("MaximumCapacityPercent"))
+            append("\nРасчётная ёмкость: ").append(shown("DesignCapacity"))
+            append("\nТекущая максимальная ёмкость: ").append(shown("MaximumCapacity"))
+            append("\n\nСЕТЬ И МОДЕМ")
+            append("\nВерсия модема: ").append(shown("BasebandVersion"))
+            append("\nСерийный номер модема: ").append(shown("BasebandSerialNumber"))
+            append("\nWi‑Fi MAC: ").append(shown("WiFiAddress"))
+            append("\nBluetooth MAC: ").append(shown("BluetoothAddress"))
+            append("\nEthernet MAC: ").append(shown("EthernetAddress"))
+            append("\nПоддержка сотовой связи: ").append(shown("TelephonyCapability"))
+            append("\n\nПАМЯТЬ")
+            append("\nОбщий объём данных: ").append(totalStorage?.let { byteSize(it) } ?: "Не получено")
+            append("\nДоступно данных: ").append(freeStorage?.let { byteSize(it) } ?: "Не получено")
+            append("\n\nАКТИВАЦИЯ И БЕЗОПАСНОСТЬ")
             append("\nАктивация: ").append(activation)
             append("\nFMI / Activation Lock: ").append(fmi)
-            append("\n\n«Не получено» означает, что поле не вернулось в текущей Lockdown-сессии; это не подтверждает отсутствие блокировки.")
+            append("\nЗащита паролем: ").append(passwordProtected)
+            append("\n\nНе все поля доступны в неавторизованной Lockdown-сессии. «Не получено» означает, что iPhone не вернул поле; это не доказывает отсутствие функции или блокировки.")
         }
     }
 
@@ -1048,7 +1150,7 @@ class MainActivity : Activity() {
                 append("\n    ${direction} · ${type} · address 0x${ep.address.toString(16).uppercase()} · max packet ${ep.maxPacketSize}")
             }
         }
-        append("\n\nDroidTools 0.4.9 · iOS-inspired interface.")
+        append("\n\nDroidTools ${BuildConfig.VERSION_NAME} · iOS-inspired interface.")
     }
 
     private fun basicDescription(d: UsbDevice): String =
