@@ -601,6 +601,25 @@ static int lockdown_xml_string_value(const char *xml, const char *key,
     return 0;
 }
 
+
+static int lockdown_xml_integer_value(const char *xml, const char *key, int *out) {
+    if (!xml || !key || !out) return -1;
+    char key_tag[256];
+    int written = snprintf(key_tag, sizeof(key_tag), "<key>%s</key>", key);
+    if (written <= 0 || (size_t)written >= sizeof(key_tag)) return -1;
+    const char *entry = strstr(xml, key_tag);
+    if (!entry) return -1;
+    const char *value = entry + (size_t)written;
+    const char *integer = strstr(value, "<integer>");
+    if (!integer) return -1;
+    integer += strlen("<integer>");
+    char *end = NULL;
+    long parsed = strtol(integer, &end, 10);
+    if (end == integer || !end || parsed < 1 || parsed > 65535) return -1;
+    *out = (int)parsed;
+    return 0;
+}
+
 /*
  * Establish an authenticated Lockdown session after pairing. Some iOS builds
  * permit a non-SSL session; others require TLS. Never continue with plaintext
@@ -1473,6 +1492,205 @@ static void lockdown_log_error(const char *prefix, const char *xml) {
     fprintf(stdout, "%s response=not-success\n", prefix);
 }
 
+
+/* Open an additional usbmux v2 TCP stream for a Lockdown-started service. */
+static int mux_tcp_connect(libusb_device_handle *handle,
+                           uint8_t endpoint_in, uint8_t endpoint_out,
+                           uint16_t *peer_mux_tx, uint16_t source_port,
+                           uint16_t destination_port, uint16_t first_packet_id,
+                           uint32_t *send_seq, uint32_t *recv_next) {
+    unsigned char response[RX_CAPACITY];
+    int transferred = 0;
+    int rc = send_mux_tcp(handle, endpoint_out, first_packet_id, 0,
+                          source_port, destination_port, 0, 0, 0x02);
+    if (rc != 0) return rc;
+    rc = read_mux_tcp_packet(handle, endpoint_in, response, (int)sizeof(response),
+                             &transferred, peer_mux_tx, "read diagnostics relay TCP SYN-ACK");
+    if (rc != 0) return rc;
+    if (transferred < 36 || get_be32(response) != 6 ||
+        get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
+    uint32_t packet_length = get_be32(response + 4);
+    uint16_t peer_source = get_be16(response + 16);
+    uint16_t peer_destination = get_be16(response + 18);
+    uint32_t peer_seq = get_be32(response + 20);
+    uint32_t peer_ack = get_be32(response + 24);
+    uint8_t tcp_header_length = (uint8_t)((response[28] >> 4) * 4);
+    uint8_t flags = response[29];
+    if (packet_length < 36 || packet_length > (uint32_t)transferred ||
+        tcp_header_length < 20 || peer_source != destination_port ||
+        peer_destination != source_port || (flags & 0x04) ||
+        (flags & 0x12) != 0x12 || peer_ack != 1) {
+        fprintf(stdout,
+                "DEVICE_ACTION_SERVICE_TCP_REJECTED sport=%u dport=%u flags=0x%02x ack=%u\n",
+                peer_source, peer_destination, flags, peer_ack);
+        return LIBUSB_ERROR_PIPE;
+    }
+    *send_seq = 1;
+    *recv_next = peer_seq + 1;
+    rc = send_mux_tcp(handle, endpoint_out, (uint16_t)(first_packet_id + 1),
+                      *peer_mux_tx, source_port, destination_port,
+                      *send_seq, *recv_next, 0x10);
+    if (rc == 0) fprintf(stdout, "DEVICE_ACTION_SERVICE_TCP_CONNECTED port=%u\n", destination_port);
+    return rc;
+}
+
+static int perform_lockdown_device_action(
+    libusb_device_handle *handle, uint8_t endpoint_in, uint8_t endpoint_out,
+    uint16_t *peer_mux_tx, uint16_t lockdown_source_port, uint16_t lockdown_port,
+    uint32_t *lockdown_send_seq, uint32_t *lockdown_recv_next,
+    uint16_t packet_id, const char *action, const char *tls_credentials_path) {
+
+    char response[8192];
+    if (strcmp(action, "recovery") == 0) {
+        const char *request =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>EnterRecovery</string>"
+            "</dict></plist>";
+        int rc = lockdown_exchange_xml(
+            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            lockdown_source_port, lockdown_port,
+            lockdown_send_seq, lockdown_recv_next, packet_id,
+            request, response, sizeof(response));
+        if (rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=recovery stage=lockdown_transport code=%d\n", rc);
+            return rc;
+        }
+        if (!lockdown_response_success(response, "EnterRecovery")) {
+            lockdown_log_error("DEVICE_ACTION_RECOVERY_REJECTED", response);
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=recovery stage=lockdown_response\n");
+            return 1;
+        }
+        fprintf(stdout, "DEVICE_ACTION_SUCCESS action=recovery\n");
+        return 0;
+    }
+
+    if (strcmp(action, "restart") != 0 && strcmp(action, "shutdown") != 0) {
+        fprintf(stdout, "DEVICE_ACTION_FAILED action=unknown\n");
+        return LIBUSB_ERROR_INVALID_PARAM;
+    }
+
+    const char *service_names[] = {
+        "com.apple.mobile.diagnostics_relay",
+        "com.apple.iosdiagnostics.relay"
+    };
+    int service_port = 0;
+    int service_ssl = 0;
+    int started = 0;
+    for (size_t i = 0; i < sizeof(service_names) / sizeof(service_names[0]); ++i) {
+        char start_request[1024];
+        snprintf(start_request, sizeof(start_request),
+                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                 "<plist version=\"1.0\"><dict>"
+                 "<key>Label</key><string>DroidTools</string>"
+                 "<key>Request</key><string>StartService</string>"
+                 "<key>Service</key><string>%s</string>"
+                 "</dict></plist>", service_names[i]);
+        int rc = lockdown_exchange_xml(
+            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            lockdown_source_port, lockdown_port,
+            lockdown_send_seq, lockdown_recv_next,
+            (uint16_t)(packet_id + (uint16_t)(i * 4U)),
+            start_request, response, sizeof(response));
+        if (rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_START_SERVICE_TRANSPORT_ERROR code=%d\n", rc);
+            return rc;
+        }
+        if (strstr(response, "<key>Error</key>")) {
+            lockdown_log_error("DEVICE_ACTION_START_SERVICE_REJECTED", response);
+            continue;
+        }
+        if (!lockdown_response_success(response, "StartService") ||
+            lockdown_xml_integer_value(response, "Port", &service_port) != 0) {
+            fprintf(stdout, "DEVICE_ACTION_START_SERVICE_BAD_RESPONSE service=%s\n", service_names[i]);
+            continue;
+        }
+        service_ssl = lockdown_xml_boolean_value(response, "EnableServiceSSL") == 1;
+        started = 1;
+        fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_SERVICE_READY port=%d ssl=%d\n",
+                service_port, service_ssl);
+        break;
+    }
+    if (!started) {
+        fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service\n", action);
+        return 1;
+    }
+
+    const uint16_t service_source_port = 0xC351;
+    uint16_t service_peer_mux_tx = 0;
+    uint32_t service_send_seq = 0;
+    uint32_t service_recv_next = 0;
+    int rc = mux_tcp_connect(
+        handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
+        service_source_port, (uint16_t)service_port,
+        (uint16_t)(packet_id + 8U), &service_send_seq, &service_recv_next);
+    if (rc != 0) {
+        fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_tcp code=%d\n", action, rc);
+        return rc;
+    }
+
+    char action_request[512];
+    snprintf(action_request, sizeof(action_request),
+             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+             "<plist version=\"1.0\"><dict>"
+             "<key>Request</key><string>%s</string>"
+             "<key>WaitForDisconnect</key><true/>"
+             "</dict></plist>", action[0] == 'r' ? "Restart" : "Shutdown");
+
+    if (service_ssl) {
+        struct lockdown_tls_session service_tls;
+        rc = lockdown_tls_enable(
+            &service_tls, handle, endpoint_in, endpoint_out,
+            &service_peer_mux_tx, service_source_port, (uint16_t)service_port,
+            &service_send_seq, &service_recv_next,
+            (uint16_t)(packet_id + 10U), tls_credentials_path);
+        if (rc == 0) {
+            rc = lockdown_exchange_xml_tls(&service_tls.ssl, action_request,
+                                           response, sizeof(response));
+            if (rc == 0) {
+                char status[64] = "";
+                if (lockdown_xml_string_value(response, "Status", status, sizeof(status)) == 0 &&
+                    strcmp(status, "Success") == 0) {
+                    fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s transport=tls\n", action);
+                    rc = 0;
+                } else {
+                    fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_reply status=%s\n",
+                            action, status[0] ? status : "missing");
+                    rc = 1;
+                }
+            } else {
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_tls_exchange code=%d\n",
+                        action, rc);
+            }
+            (void)mbedtls_ssl_close_notify(&service_tls.ssl);
+        }
+        lockdown_tls_session_free(&service_tls);
+        return rc;
+    }
+
+    rc = lockdown_exchange_xml(
+        handle, endpoint_in, endpoint_out, &service_peer_mux_tx,
+        service_source_port, (uint16_t)service_port,
+        &service_send_seq, &service_recv_next,
+        (uint16_t)(packet_id + 10U), action_request, response, sizeof(response));
+    if (rc != 0) {
+        fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_exchange code=%d\n",
+                action, rc);
+        return rc;
+    }
+    char service_status[64] = "";
+    if (lockdown_xml_string_value(response, "Status", service_status, sizeof(service_status)) == 0 &&
+        strcmp(service_status, "Success") == 0) {
+        fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s transport=plain\n", action);
+        return 0;
+    }
+    fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=service_reply status=%s\n",
+            action, service_status[0] ? service_status : "missing");
+    return 1;
+}
+
+
 static int lockdown_send_pair_verb(libusb_device_handle *handle,
                                    uint8_t endpoint_in, uint8_t endpoint_out,
                                    uint16_t *peer_mux_tx, uint16_t source_port,
@@ -1643,7 +1861,8 @@ static char *read_pair_record_dict(const char *path) {
 static int probe_lockdown_tcp(libusb_device_handle *handle,
                               uint8_t endpoint_in, uint8_t endpoint_out,
                               const char *pair_record_path,
-                              const char *tls_credentials_path) {
+                              const char *tls_credentials_path,
+                              const char *device_action) {
     const uint16_t source_port = 0xC350;
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
@@ -1936,6 +2155,40 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     fputc('\n', stdout);
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
+    if (device_action && strcmp(device_action, "prepare") == 0) {
+        fprintf(stdout, "DEVICE_ACTION_PAIR_RECORD_PREPARATION_READY\n");
+        return 0;
+    }
+    if (device_action && device_action[0]) {
+        if (!pair_record_path || !pair_record_path[0]) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=PAIR_RECORD_REQUIRED\n", device_action);
+            return -30;
+        }
+        char *action_pair_record = read_pair_record_dict(pair_record_path);
+        if (!action_pair_record) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=PAIR_RECORD_INVALID\n", device_action);
+            return -31;
+        }
+        int pair_rc = lockdown_pair_with_record(
+            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            source_port, lockdown_port, &send_seq, &recv_next,
+            7, action_pair_record
+        );
+        fprintf(stdout, "DEVICE_ACTION_PAIR_VALIDATION_RESULT=%d\n", pair_rc);
+        int action_rc = pair_rc == 0
+            ? perform_lockdown_device_action(
+                handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                source_port, lockdown_port, &send_seq, &recv_next,
+                220, device_action, tls_credentials_path)
+            : pair_rc;
+        if (pair_rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=pairing code=%d\n",
+                    device_action, pair_rc);
+        }
+        free(action_pair_record);
+        return action_rc;
+    }
+
     /* Some basic values may be readable before pairing. Probe each independently
        so one protected key does not prevent the remaining diagnostics. */
     uint16_t next_packet_id = 7;
@@ -2121,7 +2374,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
 static int run_probe(uint8_t bus, uint8_t address,
                      const char *pair_record_path,
-                     const char *tls_credentials_path) {
+                     const char *tls_credentials_path,
+                     const char *device_action) {
     libusb_context *context = NULL;
     libusb_device **devices = NULL;
     libusb_device_handle *handle = NULL;
@@ -2385,7 +2639,8 @@ static int run_probe(uint8_t bus, uint8_t address,
         if (rc != 0) print_libusb_error("send usbmux SETUP", rc);
         else {
             int lockdown_rc = probe_lockdown_tcp(
-                handle, ep_in, ep_out, pair_record_path, tls_credentials_path
+                handle, ep_in, ep_out, pair_record_path, tls_credentials_path,
+                device_action
             );
             fprintf(stdout, "LOCKDOWN_TCP_PROBE_RESULT=%d\n", lockdown_rc);
         }
@@ -2407,8 +2662,8 @@ cleanup:
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3 || argc > 5 || (argc == 5 && argc < 4)) {
-        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE [TLS_CREDENTIALS_PEM_FILE]]\n");
+    if (argc < 3 || argc > 6) {
+        fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE|- [TLS_CREDENTIALS_PEM_FILE|- [ACTION]]]\n");
         return 2;
     }
     char *end = NULL;
@@ -2417,6 +2672,7 @@ int main(int argc, char **argv) {
     long address = strtol(argv[2], &end, 10);
     if (!end || *end || address < 0 || address > 255) return 2;
     return run_probe((uint8_t)bus, (uint8_t)address,
-                     argc >= 4 ? argv[3] : NULL,
-                     argc >= 5 ? argv[4] : NULL);
+                     argc >= 4 && strcmp(argv[3], "-") != 0 ? argv[3] : NULL,
+                     argc >= 5 && strcmp(argv[4], "-") != 0 ? argv[4] : NULL,
+                     argc >= 6 ? argv[5] : NULL);
 }
