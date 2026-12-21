@@ -1653,12 +1653,23 @@ class MainActivity : Activity() {
                 " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
             val found = Regex(pattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
-            if (found != null || domain != null) return found
+            if (found != null) return found
 
             val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
-                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
-            return Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
+                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+            val domainValue = Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
+            if (domainValue != null || domain != null) return domainValue
+
+            // Some iOS builds include the full QueryType dictionary but omit
+            // individual GetValue lines. Use that plist as a read-only fallback.
+            val plist = Regex("(?m)^LOCKDOWN_PLIST=(.*)$").find(normalized)?.groupValues?.get(1)
+                ?: return null
+            val plistPattern = "<key>" + Regex.escape(key) +
+                "</key>\\s*(?:<string>([^<]*)</string>|<integer>([^<]*)</integer>|<(true|false)\\s*/>)"
+            val match = Regex(plistPattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(plist) ?: return null
+            return match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }
         }
 
         fun shown(key: String, fallback: String = "Не получено"): String =
@@ -1706,6 +1717,7 @@ class MainActivity : Activity() {
         }
 
         val productType = value("ProductType")
+        val hardwareModel = value("HardwareModel") ?: value("ModelNumber")
         lastProductType = productType
         lastProductVersion = value("ProductVersion")
         val model = when (productType?.substringBefore('-')) {
@@ -1715,6 +1727,7 @@ class MainActivity : Activity() {
             "iPhone14,6" -> "iPhone SE (3-го поколения)"
             else -> AppleModelDatabase.marketingName(productType)
                 ?: productType
+                ?: hardwareModel?.let { "Аппаратная модель $it" }
                 ?: "Модель не получена"
         }
         val appleModelNumber = AppleModelDatabase.regulatoryModelNumbers(productType)
