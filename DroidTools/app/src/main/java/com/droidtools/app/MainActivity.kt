@@ -1109,17 +1109,26 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
+                                result.contains("LOCKDOWN_TLS_HANDSHAKE_FAILED") -> {
+                                    status.text = "Lockdown-сессия открыта, но TLS не установлен"
+                                    deviceInfo.text = "Базовая информация сохранена. Устройство приняло StartSession, но защищённое рукопожатие завершилось ошибкой. Подробный код TLS находится ниже в журнале.\n$result"
+                                }
+                                result.contains("LOCKDOWN_START_SESSION_REJECTED") ||
+                                    result.contains("LOCKDOWN_AUTHENTICATION_FAILED_NO_PAIR_FALLBACK") -> {
+                                    status.text = "iOS отклонила Lockdown-сессию"
+                                    deviceInfo.text = "Базовые сведения сохранены. Устройство отклонило StartSession; повторно запрашивать доверие без анализа причины не будем.\n$result"
+                                }
                                 result.contains("LOCKDOWN_PAIRING_TRUSTED") ||
                                     result.contains("LOCKDOWN_PAIRING_ALREADY_VALID") -> {
                                     status.text = if (result.contains("LOCKDOWN_TLS_HANDSHAKE_OK")) {
                                         "Сопряжение и защищённый TLS-канал установлены"
                                     } else {
-                                        "Сопряжение с устройством Apple подтверждено"
+                                        "Сопряжение и Lockdown-сессия подтверждены"
                                     }
                                     deviceInfo.text = if (result.contains("LOCKDOWN_TLS_HANDSHAKE_OK")) {
-                                        "Lockdown StartSession и TLS-рукопожатие завершились успешно. Теперь запрошены расширенные сведения внутри защищённого канала.\n$result"
+                                        "StartSession и TLS-рукопожатие завершились успешно. Запрошены расширенные сведения внутри защищённого канала.\n$result"
                                     } else {
-                                        "Устройство Apple приняло Pair/ValidatePair. Запрошена Lockdown-сессия; расширенные характеристики зависят от требований TLS.\n$result"
+                                        "Lockdown-сессия открыта. Защищённые поля зависят от ответа iOS и доступных сервисов.\n$result"
                                     }
                                 }
                                 result.contains("LOCKDOWN_PAIR_WAIT_TIMEOUT") -> {
