@@ -1086,7 +1086,7 @@ class MainActivity : Activity() {
                                     if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                                         renderDeviceSummary(snapshot)
                                         status.text = "Получены модель и версия · продолжаю диагностику"
-                                        deviceInfo.text = "Базовые сведения поступают напрямую от Lockdown. Проверка доверия и TLS ещё не запускалась.\\n\\n$snapshot"
+                                        deviceInfo.text = "Базовые сведения поступают напрямую от Lockdown. Проверка доверия и TLS ещё не запускалась.\n\n$snapshot"
                                     }
                                 }
                             }
