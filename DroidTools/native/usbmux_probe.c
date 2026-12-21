@@ -12,6 +12,7 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
+#include <mbedtls/error.h>
 
 #define APPLE_VID 0x05ac
 #define MUX_CLASS 0xff
@@ -970,6 +971,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return -1;
     }
 
+    fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=RootCertificate private_key=RootPrivateKey\n");
     const char *cert_start = strstr(credentials, "-----BEGIN CERTIFICATE-----");
     const char *cert_end = cert_start ? strstr(cert_start, "-----END CERTIFICATE-----") : NULL;
     const char *key_start = strstr(credentials, "-----BEGIN PRIVATE KEY-----");
@@ -1070,7 +1072,11 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         }
         if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE)
             continue;
-        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_HANDSHAKE_ERROR code=%d\n", rc);
+        char error_description[256] = {0};
+        mbedtls_strerror(rc, error_description, sizeof(error_description));
+        fprintf(stdout,
+                "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_HANDSHAKE_ERROR code=%d detail=%s\n",
+                rc, error_description[0] ? error_description : "no MbedTLS description");
         return rc;
     }
 
