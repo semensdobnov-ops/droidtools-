@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
+    private var permissionRequestDeviceId: Int? = null
     private val usbPollHandler = Handler(Looper.getMainLooper())
     private var usbPollingActive = false
     private val usbPollTask = object : Runnable {
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
                         showAppleDevice(device, "Устройство Apple обнаружено · запускаю USB-проверку…")
                         checkAppleMuxInterface()
                     } else {
+                        permissionRequestDeviceId = null
                         currentAppleDevice = null
                         status.text = "Доступ к USB не предоставлен"
                     }
@@ -89,6 +91,7 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
+                    permissionRequestDeviceId = null
                     lastProductType = null
                     lastProductVersion = null
                     status.text = "Устройство Apple отключено"
@@ -1046,10 +1049,13 @@ class MainActivity : Activity() {
             status.text = "Устройство Apple обнаружено · ожидается разрешение"
             deviceTitle.text = "Устройство Apple обнаружено"
             deviceSubtitle.text = "Ожидается разрешение Android на USB-доступ"
-            val intent = Intent(permissionAction).setPackage(packageName)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            usbManager.requestPermission(apple, PendingIntent.getBroadcast(this, 0, intent, flags))
+            if (permissionRequestDeviceId != apple.deviceId) {
+                permissionRequestDeviceId = apple.deviceId
+                val intent = Intent(permissionAction).setPackage(packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                usbManager.requestPermission(apple, PendingIntent.getBroadcast(this, 0, intent, flags))
+            }
             deviceInfo.text = basicDescription(apple)
         }
     }
