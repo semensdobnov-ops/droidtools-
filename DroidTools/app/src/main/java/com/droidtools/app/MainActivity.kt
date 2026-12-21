@@ -1631,7 +1631,7 @@ class MainActivity : Activity() {
 
     private fun safeRenderDeviceSummary(result: String) {
         try {
-            safeRenderDeviceSummary(result)
+            renderDeviceSummary(result)
         } catch (error: Exception) {
             deviceTitle.text = "Устройство Apple обнаружено"
             deviceSummary.text = "Не удалось обработать ответ iPhone. USB-соединение не закрыто.\\nПричина: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
