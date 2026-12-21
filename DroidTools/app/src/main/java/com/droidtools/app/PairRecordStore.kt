@@ -54,6 +54,7 @@ internal object PairRecordStore {
 
     private const val PREFS = "droidtools_pairing_v1"
     private const val ENCRYPTED_RECORD = "encrypted_record"
+    private const val ENCRYPTED_RECORD_PREFIX = "encrypted_record_"
     private const val SYSTEM_BUID_KEY = "system_buid"
     private const val HOST_ID_KEY = "host_id"
     private const val KEY_ALIAS = "DroidTools.PairRecord.AES.v1"
@@ -87,7 +88,13 @@ internal object PairRecordStore {
         val fingerprint = sha256(deviceKeyDer)
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val stored = prefs.getString(ENCRYPTED_RECORD, null)
+        // Keep one encrypted PairRecord per physical Apple device. The legacy
+        // single-record key remains a migration fallback and points to the
+        // most recently prepared device for older callers of loadExisting().
+        val deviceRecordKey = ENCRYPTED_RECORD_PREFIX + fingerprint
+        val storedForDevice = prefs.getString(deviceRecordKey, null)
+        val storedLegacy = prefs.getString(ENCRYPTED_RECORD, null)
+        val stored = storedForDevice ?: storedLegacy
         val previous = stored?.let { decryptRecord(it) }
             ?.takeIf {
                 it.deviceKeyFingerprint == fingerprint &&
@@ -111,9 +118,21 @@ internal object PairRecordStore {
 
         val record = previous?.copy(systemBuid = stableSystemBuid, hostId = stableHostId)
             ?: createRecord(devicePublicKey, fingerprint, stableSystemBuid, stableHostId)
-        if (previous == null || previous.systemBuid != stableSystemBuid || previous.hostId != stableHostId) {
-            check(prefs.edit().putString(ENCRYPTED_RECORD, encryptRecord(record)).commit()) {
+        if (previous == null || previous.systemBuid != stableSystemBuid ||
+            previous.hostId != stableHostId || storedForDevice == null
+        ) {
+            val encryptedRecord = encryptRecord(record)
+            check(prefs.edit()
+                .putString(deviceRecordKey, encryptedRecord)
+                .putString(ENCRYPTED_RECORD, encryptedRecord)
+                .commit()) {
                 "Не удалось сохранить PairRecord в Android Keystore"
+            }
+        } else if (storedForDevice != null && storedLegacy != storedForDevice) {
+            // Keep the legacy pointer synchronized without replacing any
+            // other device-specific record.
+            check(prefs.edit().putString(ENCRYPTED_RECORD, storedForDevice).commit()) {
+                "Не удалось обновить активную ссылку PairRecord"
             }
         }
 
