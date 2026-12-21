@@ -623,7 +623,7 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
             }
         })
         posterBoardPackageStatus = TextView(this).apply {
-            text = "Пакет не выбран. Импорт пока работает в режиме проверки архива; запись на устройство будет добавлена после реализации и проверки BookRestore."
+            text = "Пакет не выбран. Выбери .tendies: DroidTools проверит его и подготовит локальную копию. Установка на iPhone пока отключена до проверки BookRestore."
             textSize = 12f
             setTextColor(muted)
             setLineSpacing(dp(4).toFloat(), 1f)
