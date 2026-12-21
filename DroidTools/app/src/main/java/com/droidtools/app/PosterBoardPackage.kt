@@ -1,9 +1,11 @@
 package com.droidtools.app
 
+import java.io.File
 import java.io.InputStream
+import java.util.UUID
 import java.util.zip.ZipInputStream
 
-/** Read-only validator for Nugget PosterBoard .tendies archives. */
+/** Read-only validator and safe local extractor for Nugget PosterBoard .tendies archives. */
 data class PosterBoardPackageInfo(
     val fileName: String,
     val entryCount: Int,
@@ -21,6 +23,17 @@ data class PosterBoardPackageInfo(
         private const val MAX_ENTRIES = 20_000
         private const val MAX_UNCOMPRESSED_BYTES = 512L * 1024L * 1024L
         private const val DATABASE_NAME = "PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"
+        private val DESCRIPTOR_FOLDER = Regex("(?:^|/)(?:descriptor|descriptors)/([^/]+)/$", RegexOption.IGNORE_CASE)
+
+        private fun safeEntryName(rawName: String): String {
+            val name = rawName.replace('\\\\', '/')
+            require(name.isNotBlank() && !name.startsWith("/") &&
+                !Regex("^[A-Za-z]:").containsMatchIn(name) &&
+                name.split('/').none { it == ".." || it == "." }) {
+                "Архив содержит небезопасный путь: $rawName"
+            }
+            return name.removeSuffix("/")
+        }
 
         fun inspect(input: InputStream, fileName: String): PosterBoardPackageInfo {
             var entryCount = 0
@@ -38,25 +51,14 @@ data class PosterBoardPackageInfo(
                     require(entryCount <= MAX_ENTRIES) {
                         "В архиве слишком много элементов (лимит $MAX_ENTRIES)."
                     }
-                    val rawName = entry.name.replace('\\', '/')
-                    val normalized = rawName.removePrefix("./")
-                    require(!normalized.startsWith("/") &&
-                        !normalized.split('/').any { it == ".." }) {
-                        "Архив содержит небезопасный путь: $rawName"
-                    }
+                    val normalized = safeEntryName(entry.name)
                     val lower = normalized.lowercase()
-                    if (lower.contains("container")) hasContainer = true
-                    if (normalized.contains(DATABASE_NAME, ignoreCase = true)) hasDatabase = true
-
-                    fun collectDescriptor(marker: String) {
-                        val index = lower.indexOf(marker)
-                        if (index < 0) return
-                        val tail = normalized.substring(index + marker.length)
-                        val parts = tail.split('/').filter { it.isNotBlank() }
-                        if (parts.size == 1 && normalized.endsWith('/')) descriptors.add(parts.first())
+                    if (lower.split('/').any { it == "container" }) hasContainer = true
+                    if (lower.substringAfterLast('/') == DATABASE_NAME.lowercase()) hasDatabase = true
+                    if (entry.isDirectory) {
+                        DESCRIPTOR_FOLDER.find(normalized.trimEnd('/') + "/")
+                            ?.groupValues?.get(1)?.let { descriptors.add(it) }
                     }
-                    collectDescriptor("descriptor/")
-                    collectDescriptor("descriptors/")
 
                     var read = zip.read(buffer)
                     while (read >= 0) {
@@ -73,8 +75,7 @@ data class PosterBoardPackageInfo(
             }
 
             if (hasDatabase) warnings.add(
-                "Внутри найдена база PosterBoard. Такой архив может заменить данные обоев; " +
-                    "не применяй его без отдельной резервной копии."
+                "Внутри найдена база PosterBoard. Её нельзя автоматически заменять без резервной копии базы устройства."
             )
             if (descriptors.size > MAX_DESCRIPTORS) warnings.add(
                 "Найдено ${descriptors.size} дескрипторов. Nugget ограничивает импорт десятью."
@@ -87,6 +88,70 @@ data class PosterBoardPackageInfo(
                 fileName, entryCount, descriptors.size, hasContainer, hasDatabase,
                 descriptors.toList(), warnings
             )
+        }
+
+        /**
+         * Extracts an already-inspected archive into app-private storage.
+         * ZIP paths are canonicalized and checked before any file is written.
+         */
+        fun extractSafely(input: InputStream, destination: File): List<String> {
+            require(!destination.exists() || destination.listFiles().isNullOrEmpty()) {
+                "Папка импорта уже содержит данные."
+            }
+            require(destination.mkdirs() || destination.isDirectory) {
+                "Не удалось создать папку локального импорта."
+            }
+            val root = destination.canonicalFile
+            val rootPrefix = root.path + File.separator
+            val extracted = mutableListOf<String>()
+            val seen = hashSetOf<String>()
+            var entries = 0
+            var expandedBytes = 0L
+            val buffer = ByteArray(16 * 1024)
+
+            try {
+                ZipInputStream(input.buffered()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        entries++
+                        require(entries <= MAX_ENTRIES) { "В архиве слишком много элементов." }
+                        val relative = safeEntryName(entry.name)
+                        require(seen.add(relative)) { "В архиве повторяется путь: $relative" }
+                        val output = File(root, relative).canonicalFile
+                        require(output.path.startsWith(rootPrefix)) {
+                            "Элемент архива выходит за пределы папки импорта: ${entry.name}"
+                        }
+                        if (entry.isDirectory) {
+                            require(output.mkdirs() || output.isDirectory) {
+                                "Не удалось создать папку: $relative"
+                            }
+                        } else {
+                            output.parentFile?.let {
+                                require(it.mkdirs() || it.isDirectory) { "Не удалось создать папку для $relative" }
+                            }
+                            output.outputStream().buffered().use { sink ->
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    if (count == 0) continue
+                                    expandedBytes += count
+                                    require(expandedBytes <= MAX_UNCOMPRESSED_BYTES) {
+                                        "Распакованный размер архива превышает безопасный лимит 512 МБ."
+                                    }
+                                    sink.write(buffer, 0, count)
+                                }
+                            }
+                            extracted.add(relative)
+                        }
+                        zip.closeEntry()
+                    }
+                }
+                require(extracted.isNotEmpty()) { "В архиве нет файлов для импорта." }
+                return extracted
+            } catch (error: Exception) {
+                destination.deleteRecursively()
+                throw error
+            }
         }
     }
 }
