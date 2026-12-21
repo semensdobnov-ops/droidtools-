@@ -79,7 +79,7 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
                     deviceInfo.text = "Подключи iPhone или iPad по USB."
                     deviceTitle.text = "Устройство Apple не подключено"
                     deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
-                    deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
+                    deviceSummary.text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
                 }
             }
         }
@@ -321,7 +321,7 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
             setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
         }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(15); bottomMargin = dp(12) })
         deviceSummary = TextView(this).apply {
-            text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
+            text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
             textSize = 13f
             setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
             setLineSpacing(dp(5).toFloat(), 1f)
@@ -717,16 +717,16 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
                 runOnUiThread {
                     val summary = buildString {
                         append(if (info.isImportable) "Архив распознан" else "Архив не прошёл проверку")
-                        append("\\nФайл: ").append(info.fileName)
-                        append("\\nЭлементов: ").append(info.entryCount)
-                        append("\\nДескрипторов: ").append(info.descriptorCount)
-                        append("\\nКонтейнер: ").append(if (info.hasContainer) "есть" else "нет")
-                        append("\\nБаза PosterBoard: ").append(if (info.containsPosterBoardDatabase) "есть" else "нет")
+                        append("\nФайл: ").append(info.fileName)
+                        append("\nЭлементов: ").append(info.entryCount)
+                        append("\nДескрипторов: ").append(info.descriptorCount)
+                        append("\nКонтейнер: ").append(if (info.hasContainer) "есть" else "нет")
+                        append("\nБаза PosterBoard: ").append(if (info.containsPosterBoardDatabase) "есть" else "нет")
                         if (info.warnings.isNotEmpty()) {
-                            append("\\n\\nПредупреждения:")
-                            info.warnings.forEach { append("\\n• ").append(it) }
+                            append("\n\nПредупреждения:")
+                            info.warnings.forEach { append("\n• ").append(it) }
                         }
-                        append("\\n\\nЭто только проверка и импорт метаданных. Никакие файлы на iPhone/iPad не изменены.")
+                        append("\n\nЭто только проверка и импорт метаданных. Никакие файлы на iPhone/iPad не изменены.")
                     }
                     posterBoardPackageStatus?.text = summary
                     posterBoardPackageStatus?.setTextColor(
@@ -940,7 +940,7 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
             status.text = "Устройство Apple пока не обнаружено"
             deviceTitle.text = "Устройство Apple не подключено"
             deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
-            deviceSummary.text = "Модель: —\\nВерсия iOS: —\\nИмя устройства: —\\nСерийный номер: —\\nIMEI: —\\nАккумулятор: не получен\\nЦвет: не получен\\nFMI / Activation Lock: не проверено"
+            deviceSummary.text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
             } else {
@@ -1592,21 +1592,21 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
 
     private fun renderDeviceSummary(result: String) {
         val normalized = result
-            .replace("\\r\\n", "\n")
-            .replace("\\n", "\n")
+            .replace("\\r\n", "\n")
+            .replace("\n", "\n")
             .replace('\r', '\n')
 
         fun value(key: String, domain: String? = null): String? {
             val prefix = if (domain == null) "LOCKDOWN_GETVALUE"
                 else "LOCKDOWN_GETVALUE_DOMAIN domain=" + Regex.escape(domain)
             val pattern = "(?m)^" + prefix + " key=" + Regex.escape(key) +
-                " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+                " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
             val found = Regex(pattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
             if (found != null || domain != null) return found
 
             val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
-                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
             return Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
         }
