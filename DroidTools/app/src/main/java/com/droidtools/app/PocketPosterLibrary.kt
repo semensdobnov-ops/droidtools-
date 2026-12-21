@@ -23,7 +23,7 @@ internal object PocketPosterLibrary {
         val directory: File
     )
 
-    fun import(context: Context, input: InputStream, fileName: String): Item {
+    fun importPackage(context: Context, input: InputStream, fileName: String): Item {
         val root = File(context.filesDir, "pocket-poster/packages")
         check(root.exists() || root.mkdirs()) { "Не удалось создать библиотеку Pocket Poster." }
         val id = UUID.randomUUID().toString()
