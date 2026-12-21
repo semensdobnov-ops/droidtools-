@@ -88,16 +88,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.8-Signed-APK
+          name: DroidTools-0.11.9-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.8
-          name: DroidTools 0.11.8
-          body: "DroidTools 0.11.8. Streams native Lockdown output to the UI so ProductType and ProductVersion appear as soon as each reply arrives, rather than after the entire USBMux/DevicePublicKey/Pair/TLS flow. The first Lockdown keys are ordered ProductType, ProductVersion, DeviceName, followed by DeviceClass, BuildVersion and HardwareModel. Retains the revised v0.11.7 sequence: base identity before DevicePublicKey and pairing; when a PairRecord is present, skip slow unpaired sweeps and establish StartSession before authenticated global/battery/storage probes and TLS. Uses MbedTLS-compatible RootCertificate + RootPrivateKey. Preserves photo access. Power/Recovery commands remain subject to physical-device validation; DFU requires physical key presses."
+          tag_name: v0.11.9
+          name: DroidTools 0.11.9
+          body: "DroidTools 0.11.9. Streams the first Lockdown ProductType and ProductVersion responses directly to the UI as soon as they arrive. Preserves early identity before DevicePublicKey/Pair/TLS and skips the long unpaired sweep when a saved PairRecord is available. Fixes a TLS client-certificate usage restriction in generated PairRecords: RootCertificate now permits digitalSignature as required for the MbedTLS client-auth path. Existing encrypted records whose root certificate lacks that usage are regenerated while preserving the installation HostID and SystemBUID. Keeps photo browsing. Restart/shutdown/Recovery still require real-device verification; DFU remains a hardware-button sequence."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
