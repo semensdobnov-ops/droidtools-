@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
     private var darkTheme = false
+    private var lastProductType: String? = null
+    private var lastProductVersion: String? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
@@ -438,8 +440,270 @@ class MainActivity : Activity() {
             addView(page)
             isVerticalScrollBarEnabled = false
         }
-        setContentView(scrollContainer)
+        val nuggetScroll = buildNuggetScreen()
+        val appRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(pageColor)
+        }
+        val sectionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            background = rounded(if (darkTheme) Color.rgb(27, 31, 49) else Color.rgb(231, 235, 247), 17)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(16), dp(10), dp(16), dp(8))
+            }
+        }
+        fun sectionTab(label: String): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                marginStart = dp(3)
+                marginEnd = dp(3)
+            }
+        }
+        val threeToolsTab = sectionTab("3uTools")
+        val nuggetTab = sectionTab("Nugget")
+        fun showAppSection(showNugget: Boolean) {
+            scrollContainer.visibility = if (showNugget) View.GONE else View.VISIBLE
+            nuggetScroll.visibility = if (showNugget) View.VISIBLE else View.GONE
+            threeToolsTab.setTextColor(
+                if (!showNugget) Color.WHITE else if (darkTheme) Color.rgb(205, 213, 239) else Color.rgb(65, 73, 105)
+            )
+            nuggetTab.setTextColor(
+                if (showNugget) Color.WHITE else if (darkTheme) Color.rgb(205, 213, 239) else Color.rgb(65, 73, 105)
+            )
+            threeToolsTab.background = rounded(
+                if (!showNugget) Color.rgb(73, 91, 196) else Color.TRANSPARENT, 13
+            )
+            nuggetTab.background = rounded(
+                if (showNugget) Color.rgb(119, 78, 205) else Color.TRANSPARENT, 13
+            )
+        }
+        threeToolsTab.setOnClickListener { showAppSection(false) }
+        nuggetTab.setOnClickListener { showAppSection(true) }
+        sectionBar.addView(threeToolsTab)
+        sectionBar.addView(nuggetTab)
+        appRoot.addView(sectionBar)
+        appRoot.addView(scrollContainer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        appRoot.addView(nuggetScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        setContentView(appRoot)
+        showAppSection(false)
         animateEntrance(page)
+    }
+
+    private fun buildNuggetScreen(): ScrollView {
+        val pageColor = if (darkTheme) Color.rgb(12, 15, 27) else Color.rgb(242, 244, 251)
+        val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(27, 31, 49)
+        val muted = if (darkTheme) Color.rgb(158, 168, 193) else Color.rgb(111, 119, 143)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(34))
+            setBackgroundColor(pageColor)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "N"
+            textSize = 23f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(102, 76, 211), Color.rgb(170, 79, 211))
+            ).apply { cornerRadius = dp(17).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
+        })
+        header.addView(TextView(this).apply {
+            text = "Nugget"
+            textSize = 23f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+            setPadding(dp(13), 0, 0, 0)
+        })
+        page.addView(header)
+        page.addView(TextView(this).apply {
+            text = "Кастомизация iOS и iPadOS"
+            textSize = 14f
+            setTextColor(muted)
+            setPadding(0, dp(7), 0, dp(20))
+        })
+
+        val intro = panel()
+        intro.addView(TextView(this).apply {
+            text = "Центр кастомизации"
+            textSize = 19f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+        })
+        intro.addView(TextView(this).apply {
+            text = "Здесь будут собраны функции Nugget в одном интерфейсе DroidTools. Перед каждой модификацией приложение проверяет модель устройства, версию системы и совместимость метода."
+            textSize = 13f
+            setTextColor(muted)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, dp(8), 0, 0)
+        })
+        page.addView(intro, matchWrap())
+
+        page.addView(sectionTitle("Совместимость устройства", "DEVICE COMPATIBILITY"))
+        val compatibilityCard = panel()
+        val detectedDevice = TextView(this).apply {
+            text = "Устройство: ещё не определено"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(ink)
+        }
+        compatibilityCard.addView(detectedDevice)
+        val compatibilityResult = TextView(this).apply {
+            text = "Подключи iPhone или iPad в разделе 3uTools, затем проверь совместимость здесь."
+            textSize = 13f
+            setTextColor(muted)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, dp(9), 0, dp(12))
+        }
+        compatibilityCard.addView(compatibilityResult)
+        compatibilityCard.addView(actionButton("Проверить совместимость", true).apply {
+            setOnClickListener {
+                val product = lastProductType
+                val version = lastProductVersion
+                detectedDevice.text = if (product == null || version == null) {
+                    "Устройство: сведения пока не получены"
+                } else {
+                    "Устройство: " + (AppleModelDatabase.marketingName(product) ?: product) +
+                        " · " + (if (product.startsWith("iPad")) "iPadOS " else "iOS ") + version
+                }
+                compatibilityResult.text = nuggetCompatibilitySummary(product, version)
+            }
+        })
+        page.addView(compatibilityCard, matchWrap())
+
+        page.addView(sectionTitle("Модули Nugget", "RESTORE AND CUSTOMIZATION"))
+        fun addModuleCard(title: String, description: String, status: String) {
+            val card = panel()
+            card.addView(TextView(this).apply {
+                text = title
+                textSize = 16f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setTextColor(ink)
+            })
+            card.addView(TextView(this).apply {
+                text = description
+                textSize = 12f
+                setTextColor(muted)
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setPadding(0, dp(5), 0, dp(7))
+            })
+            card.addView(TextView(this).apply {
+                text = status
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(if (darkTheme) Color.rgb(208, 197, 255) else Color.rgb(91, 73, 171))
+            })
+            page.addView(card, matchWrap().apply { topMargin = dp(10) })
+        }
+        addModuleCard(
+            "SparseRestore",
+            "Механизм применения части настроек через restore. Доступность зависит от точной версии iOS и реализации Nugget.",
+            "Запуск заблокирован до подтверждения совместимости"
+        )
+        addModuleCard(
+            "BookRestore",
+            "Метод кастомизации, используемый Nugget на поддерживаемых версиях системы.",
+            "Запуск заблокирован до подтверждения совместимости"
+        )
+        addModuleCard(
+            "MobileGestalt / AI Enabler",
+            "Проверка доступности системных feature flags и параметров устройства.",
+            "Только проверка совместимости · без применения изменений"
+        )
+
+        page.addView(sectionTitle("Правила безопасности", "SAFE OPERATION"))
+        val safetyCard = panel()
+        safetyCard.addView(TextView(this).apply {
+            text = "• Никаких restore-команд без подтверждённой поддержки.\n• Перед модификациями потребуется резервная копия.\n• Если версия iOS/iPadOS не поддерживается, операция останется недоступной.\n• Результаты и ошибки будут отображаться в общем журнале DroidTools."
+            textSize = 13f
+            setTextColor(muted)
+            setLineSpacing(dp(5).toFloat(), 1f)
+        })
+        page.addView(safetyCard, matchWrap())
+        page.addView(TextView(this).apply {
+            text = "DROIDTOOLS · NUGGET MODULE"
+            textSize = 10f
+            letterSpacing = 0.12f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            setPadding(0, dp(24), 0, 0)
+        })
+        return ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            addView(page)
+        }
+    }
+
+    private fun compareOsVersions(first: String, second: String): Int {
+        val left = Regex("\\d+").findAll(first).mapNotNull { it.value.toIntOrNull() }.toList()
+        val right = Regex("\\d+").findAll(second).mapNotNull { it.value.toIntOrNull() }.toList()
+        val length = maxOf(left.size, right.size)
+        for (index in 0 until length) {
+            val a = left.getOrElse(index) { 0 }
+            val b = right.getOrElse(index) { 0 }
+            if (a != b) return a.compareTo(b)
+        }
+        return 0
+    }
+
+    private fun nuggetCompatibilitySummary(productType: String?, productVersion: String?): String {
+        if (productType.isNullOrBlank() || productVersion.isNullOrBlank()) {
+            return "Совместимость не определена: сначала получи ProductType и ProductVersion через раздел 3uTools. До этого все модификации отключены."
+        }
+        val version = Regex("\\d+(?:\\.\\d+){1,2}").find(productVersion)?.value
+            ?: return "Не удалось разобрать версию системы. Все модификации отключены."
+        val isIpad = productType.startsWith("iPad")
+        val platform = if (isIpad) "iPadOS" else "iOS"
+        val sparse = compareOsVersions(version, "17.0") >= 0 &&
+            compareOsVersions(version, "18.1.1") <= 0
+        val bookInRange = compareOsVersions(version, "18.2") >= 0 &&
+            compareOsVersions(version, "26.1") <= 0
+        val bookBlockedByBuild = compareOsVersions(version, "18.7.5") >= 0 &&
+            compareOsVersions(version, "19.0") < 0
+        val featureFlagsBlocked = compareOsVersions(version, "26.2") >= 0
+
+        return buildString {
+            append(platform).append(' ').append(version).append(" · ")
+                .append(if (isIpad) "планшет" else "телефон")
+            append("\n\n")
+            append("SparseRestore: ").append(
+                if (sparse) "версия попадает в известный диапазон 17.0–18.1.1; перед запуском нужна дополнительная проверка модели и метода."
+                else "эта версия вне известного диапазона 17.0–18.1.1."
+            )
+            append("\n\nBookRestore: ").append(
+                when {
+                    bookBlockedByBuild -> "отключён для этой ветки версий начиная с 18.7.5."
+                    bookInRange -> "версия попадает в общий диапазон 18.2–26.1; требуется отдельная проверка конкретной сборки."
+                    else -> "эта версия вне известного диапазона 18.2–26.1."
+                }
+            )
+            append("\n\nMobileGestalt / AI Enabler: ").append(
+                if (featureFlagsBlocked) "известно ограничение для версий 26.2 и новее; модуль отключён."
+                else "совместимость конкретного метода не подтверждена; модуль пока только информационный."
+            )
+            append("\n\nНи одна операция изменения системы не запускается автоматически. Эти диапазоны используются как предварительный фильтр, а не как гарантия успешной модификации.")
+        }
     }
 
     private fun sectionTitle(title: String, eyebrow: String): LinearLayout =
@@ -567,6 +831,8 @@ class MainActivity : Activity() {
         if (apple == null) {
             currentAppleDevice = null
             infoAttemptedDeviceId = null
+            lastProductType = null
+            lastProductVersion = null
             setProbeEnabled(false)
             status.text = "Устройство Apple пока не обнаружено"
             deviceTitle.text = "Устройство Apple не подключено"
@@ -1287,6 +1553,8 @@ class MainActivity : Activity() {
         }
 
         val productType = value("ProductType")
+        lastProductType = productType
+        lastProductVersion = value("ProductVersion")
         val model = when (productType?.substringBefore('-')) {
             "iPad13,18" -> "iPad (10-го поколения, Wi-Fi)"
             "iPad13,19" -> "iPad (10-го поколения, Wi-Fi + Cellular)"
