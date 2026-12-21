@@ -626,7 +626,7 @@ class MainActivity : Activity() {
         page.addView(sectionTitle("Защита версии iOS", "FIRMWARE SAFETY LOCK"))
         val firmwareLockCard = panel()
         val firmwareLockStatus = TextView(this).apply {
-            text = "Целевая версия: iOS 18.7.8\\nПроверка ещё не выполнялась."
+            text = "Целевая версия: iOS 18.7.8\nПроверка ещё не выполнялась."
             textSize = 13f
             setTextColor(ink)
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -640,13 +640,13 @@ class MainActivity : Activity() {
                 val isTargetVersion = version == "18.7.8"
                 firmwareLockStatus.text = when {
                     product == null || version == null ->
-                        "НЕ ПРОВЕРЕНО\\nСначала подключи iPhone и получи сведения через USB. Никакие действия не выполняются."
+                        "НЕ ПРОВЕРЕНО\nСначала подключи iPhone и получи сведения через USB. Никакие действия не выполняются."
                     !isTargetModel ->
-                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\\nОбнаружен идентификатор $product, ожидался iPhone SE (2020) · iPhone12,8. Прошивка и данные не затрагиваются."
+                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\nОбнаружен идентификатор $product, ожидался iPhone SE (2020) · iPhone12,8. Прошивка и данные не затрагиваются."
                     !isTargetVersion ->
-                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\\nОбнаружена iOS $version, ожидалась строго 18.7.8. Обновление, прошивка и восстановление запрещены."
+                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\nОбнаружена iOS $version, ожидалась строго 18.7.8. Обновление, прошивка и восстановление запрещены."
                     else ->
-                        "ЦЕЛЕВОЕ УСТРОЙСТВО ПОДТВЕРЖДЕНО\\niPhone SE (2020) · iOS 18.7.8.\\nЗащита: обновление iOS и прошивка не допускаются.\\nВажно: создание/проверка backup и механизм установки пока не реализованы. Стирание и restore остаются заблокированы."
+                        "ЦЕЛЕВОЕ УСТРОЙСТВО ПОДТВЕРЖДЕНО\niPhone SE (2020) · iOS 18.7.8.\nЗащита: обновление iOS и прошивка не допускаются.\nВажно: создание/проверка backup и механизм установки пока не реализованы. Стирание и restore остаются заблокированы."
                 }
                 firmwareLockStatus.setTextColor(
                     if (isTargetModel && isTargetVersion) Color.rgb(39, 151, 103)
@@ -918,7 +918,7 @@ class MainActivity : Activity() {
                             }
                             runOnUiThread {
                                 posterBoardPackageStatus?.text =
-                                    "Загружено из Cowabunga: ${item.name}\\nФайлов: ${itemSaved.fileCount}\\nДескрипторов: ${itemSaved.descriptorCount}\\nСохранено в библиотеку. Устройство пока не изменялось."
+                                    "Загружено из Cowabunga: ${item.name}\nФайлов: ${itemSaved.fileCount}\nДескрипторов: ${itemSaved.descriptorCount}\nСохранено в библиотеку. Устройство пока не изменялось."
                                 posterBoardPackageStatus?.setTextColor(Color.rgb(39, 151, 103))
                             }
                         } finally { connection.disconnect() }
@@ -1869,7 +1869,7 @@ class MainActivity : Activity() {
             if (found != null) return found
 
             val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
-                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\\n]*)$"
+                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
             val domainValue = Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
                 ?.trim()?.takeIf { it.isNotEmpty() }
             if (domainValue != null || domain != null) return domainValue
