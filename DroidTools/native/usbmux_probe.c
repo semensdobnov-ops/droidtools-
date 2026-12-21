@@ -215,7 +215,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         }
 
         if (declared < 16 || declared > (uint32_t)capacity ||
-            magic != 0xfaceface) {
+            magic != 0xfeedface) {
             fprintf(stderr,
                     "LOCKDOWN_MUX_BAD_HEADER protocol=%u magic=0x%08x declared=%u received=%d hex=",
                     protocol, magic, declared, got);
