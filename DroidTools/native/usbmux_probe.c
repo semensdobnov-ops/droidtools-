@@ -2131,7 +2131,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             source_port, lockdown_port, &send_seq, &recv_next,
             next_lockdown_packet_id, basic_identity_keys[i]
         );
-        fprintf(stdout, "LOCKDOWN_BASIC_IDENTITY_RESULT key=%s rc=%d\\n",
+        fprintf(stdout, "LOCKDOWN_BASIC_IDENTITY_RESULT key=%s rc=%d\n",
                 basic_identity_keys[i], basic_rc);
         next_lockdown_packet_id = (uint16_t)(next_lockdown_packet_id + 2U);
     }
