@@ -98,7 +98,7 @@ internal object PairRecordStore {
         val previous = stored?.let { decryptRecord(it) }
             ?.takeIf {
                 it.deviceKeyFingerprint == fingerprint &&
-                    rootCertificateSupportsTlsClientSignature(it.rootCertificate)
+                    hostCertificateSupportsTlsClientSignature(it.hostCertificate)
             }
 
         // SystemBUID identifies this host installation, so all paired devices
@@ -146,13 +146,13 @@ internal object PairRecordStore {
     }
 
     /**
-     * The native Lockdown TLS implementation presents RootCertificate as its
-     * client certificate (matching libimobiledevice's MbedTLS backend).
-     * Older DroidTools records marked the root key only for certificate
-     * signing, which excludes TLS client CertificateVerify. Regenerate those
-     * records while preserving this installation's HostID/SystemBUID.
+     * Lockdown TLS authenticates the host with HostCertificate and
+     * HostPrivateKey. RootCertificate is the issuer/CA, not the TLS client
+     * identity. Reject legacy records whose host certificate cannot be used
+     * for TLS client authentication, then regenerate them with the same
+     * HostID/SystemBUID.
      */
-    private fun rootCertificateSupportsTlsClientSignature(encoded: ByteArray): Boolean = try {
+    private fun hostCertificateSupportsTlsClientSignature(encoded: ByteArray): Boolean = try {
         val certificate = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(encoded)) as X509Certificate
         val keyUsage = certificate.keyUsage
@@ -205,8 +205,8 @@ internal object PairRecordStore {
             // DroidTools uses the MbedTLS path used by libimobiledevice:
             // RootCertificate + RootPrivateKey are configured as the TLS
             // client identity and trust certificate for Lockdown.
-            return pem("CERTIFICATE", rootCertificate) +
-                pem("PRIVATE KEY", rootPrivateKey)
+            return pem("CERTIFICATE", hostCertificate) +
+                pem("PRIVATE KEY", hostPrivateKey)
         }
 
         fun toPairRecordXml(): String {
