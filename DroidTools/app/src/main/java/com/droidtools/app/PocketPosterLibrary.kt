@@ -68,7 +68,7 @@ internal object PocketPosterLibrary {
             val manifest = File(dir, "package.properties")
             if (!manifest.isFile) return@mapNotNull null
             try {
-                val properties = Properties().apply { manifest.inputStream().use(::load) }
+                val properties = Properties().also { loaded -> manifest.inputStream().use { loaded.load(it) } }
                 Item(
                     dir.name,
                     properties.getProperty("fileName") ?: "PosterBoard package",
