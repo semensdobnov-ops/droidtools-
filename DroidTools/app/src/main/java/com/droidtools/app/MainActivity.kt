@@ -839,8 +839,8 @@ class MainActivity : Activity() {
     private fun confirmCowabungaDownload(item: RemotePosterWallpaper) {
         val details = buildString {
             append(item.description)
-            if (item.author.isNotBlank()) append("\\n\\nАвтор: ").append(item.author)
-            append("\\n\\nФайл будет загружен и проверен как .tendies, затем сохранён в локальную библиотеку. На iPhone ничего не устанавливается.")
+            if (item.author.isNotBlank()) append("\n\nАвтор: ").append(item.author)
+            append("\n\nФайл будет загружен и проверен как .tendies, затем сохранён в локальную библиотеку. На iPhone ничего не устанавливается.")
         }
         AlertDialog.Builder(this)
             .setTitle(item.name)
