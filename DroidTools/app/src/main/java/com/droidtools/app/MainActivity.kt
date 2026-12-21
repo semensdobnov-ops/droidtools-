@@ -15,6 +15,8 @@ import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.graphics.Color
@@ -47,6 +49,15 @@ class MainActivity : Activity() {
     private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
+    private val usbPollHandler = Handler(Looper.getMainLooper())
+    private var usbPollingActive = false
+    private val usbPollTask = object : Runnable {
+        override fun run() {
+            if (!usbPollingActive || isFinishing) return
+            scanUsb()
+            usbPollHandler.postDelayed(this, 1500L)
+        }
+    }
     // Prevent lifecycle/broadcast/manual scan events from queuing duplicate probes.
     // Accessed only from the Android main thread.
     private var infoProbeInProgress = false
@@ -66,6 +77,7 @@ class MainActivity : Activity() {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (device != null && granted) {
                         currentAppleDevice = device
+                        infoAttemptedDeviceId = device.deviceId
                         showAppleDevice(device, "Устройство Apple обнаружено · запускаю USB-проверку…")
                         checkAppleMuxInterface()
                     } else {
@@ -110,7 +122,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::usbManager.isInitialized) scanUsb()
+        if (::usbManager.isInitialized) {
+            usbPollingActive = true
+            usbPollHandler.removeCallbacks(usbPollTask)
+            scanUsb()
+            usbPollHandler.postDelayed(usbPollTask, 1500L)
+        }
+    }
+
+    override fun onPause() {
+        usbPollingActive = false
+        usbPollHandler.removeCallbacks(usbPollTask)
+        super.onPause()
     }
 
     private fun buildUi() {
@@ -1011,8 +1034,12 @@ class MainActivity : Activity() {
         }
         if (usbManager.hasPermission(apple)) {
             setProbeEnabled(true)
-            showAppleDevice(apple, "Устройство Apple обнаружено · запускаю USB-проверку…")
-            checkAppleMuxInterface()
+            showAppleDevice(apple, "Устройство Apple обнаружено")
+            if (infoAttemptedDeviceId != apple.deviceId && !infoProbeInProgress) {
+                infoAttemptedDeviceId = apple.deviceId
+                showAppleDevice(apple, "Устройство Apple обнаружено · автоматически проверяю…")
+                checkAppleMuxInterface()
+            }
         } else {
             currentAppleDevice = null
             setProbeEnabled(false)
@@ -2003,6 +2030,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        usbPollingActive = false
+        usbPollHandler.removeCallbacks(usbPollTask)
         try { unregisterReceiver(usbReceiver) } catch (_: Exception) { }
         ioExecutor.shutdownNow()
     }
