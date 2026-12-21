@@ -156,8 +156,13 @@ internal object PairRecordStore {
         val certificate = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(encoded)) as X509Certificate
         val keyUsage = certificate.keyUsage
-        certificate.basicConstraints >= 0 &&
-            (keyUsage == null || (keyUsage.isNotEmpty() && keyUsage[0]))
+        val extendedKeyUsage = certificate.extendedKeyUsage
+        // HostCertificate is an end-entity certificate (CA:FALSE). The
+        // previous check used >= 0, which only accepts CA certificates and
+        // therefore rejected every HostCertificate generated below.
+        certificate.basicConstraints < 0 &&
+            (keyUsage == null || (keyUsage.isNotEmpty() && keyUsage[0])) &&
+            (extendedKeyUsage == null || extendedKeyUsage.contains("1.3.6.1.5.5.7.3.2"))
     } catch (_: Exception) {
         false
     }
