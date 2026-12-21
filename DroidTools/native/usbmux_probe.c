@@ -201,11 +201,26 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         uint32_t protocol = get_be32(buffer);
         uint32_t declared = get_be32(buffer + 4);
         uint32_t magic = get_be32(buffer + 8);
-        if (magic != 0xfaceface || declared < 16 ||
-            declared > (uint32_t)capacity) {
+
+        // Some iOS USBMux implementations emit a 20-byte protocol-0 control
+        // record here. Its third word is the control value (2), not the v2
+        // TCP magic (0xfeedface). Recognize only the exact observed shape.
+        if (protocol == 0 && declared == 20 && got == 20 && magic == 2) {
+            fprintf(stdout, "USBMUX_CONTROL_V0 type=%u declared=%u bytes=%d hex=",
+                    magic, declared, got);
+            for (int i = 0; i < got; ++i) fprintf(stdout, "%02x", buffer[i]);
+            fprintf(stdout, "\n");
+            fflush(stdout);
+            continue;
+        }
+
+        if (declared < 16 || declared > (uint32_t)capacity ||
+            magic != 0xfaceface) {
             fprintf(stderr,
-                    "LOCKDOWN_MUX_BAD_HEADER protocol=%u magic=0x%08x declared=%u received=%d\n",
+                    "LOCKDOWN_MUX_BAD_HEADER protocol=%u magic=0x%08x declared=%u received=%d hex=",
                     protocol, magic, declared, got);
+            for (int i = 0; i < got; ++i) fprintf(stderr, "%02x", buffer[i]);
+            fprintf(stderr, "\n");
             return LIBUSB_ERROR_IO;
         }
 
