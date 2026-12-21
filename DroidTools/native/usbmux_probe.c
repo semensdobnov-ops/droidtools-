@@ -2118,6 +2118,24 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     fprintf(stdout, "LOCKDOWN_QUERYTYPE_REPLY bytes=%u\n", expected_length);
     fprintf(stdout, "LOCKDOWN_PLIST=%s\n", (char *)(stream + 4));
 
+    /* Basic identity must be collected before DevicePublicKey and pairing.
+       This makes model/OS visible even if later key or TLS steps fail. */
+    uint16_t next_lockdown_packet_id = 5;
+    const char *basic_identity_keys[] = {
+        "DeviceName", "DeviceClass", "ProductType",
+        "ProductVersion", "BuildVersion", "HardwareModel"
+    };
+    for (size_t i = 0; i < sizeof(basic_identity_keys) / sizeof(basic_identity_keys[0]); ++i) {
+        int basic_rc = lockdown_get_value(
+            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            source_port, lockdown_port, &send_seq, &recv_next,
+            next_lockdown_packet_id, basic_identity_keys[i]
+        );
+        fprintf(stdout, "LOCKDOWN_BASIC_IDENTITY_RESULT key=%s rc=%d\\n",
+                basic_identity_keys[i], basic_rc);
+        next_lockdown_packet_id = (uint16_t)(next_lockdown_packet_id + 2U);
+    }
+
     /* Fetch the device public key. Pairing certificates must be bound to this key. */
     const char *get_key_plist =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -2138,7 +2156,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(key_packet, 6);
     put_be32(key_packet + 4, key_mux_length);
     put_be32(key_packet + 8, 0xfeedface);
-    put_be16(key_packet + 12, 5);
+    put_be16(key_packet + 12, next_lockdown_packet_id);
     put_be16(key_packet + 14, peer_mux_tx);
     put_be16(key_packet + 16, source_port);
     put_be16(key_packet + 18, lockdown_port);
@@ -2198,7 +2216,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             memcpy(key_stream + key_stream_length, response + key_payload_offset, key_payload_length_received);
             key_stream_length += key_payload_length_received;
             recv_next += (uint32_t)key_payload_length_received;
-            rc = send_mux_tcp(handle, endpoint_out, 6, peer_mux_tx,
+            rc = send_mux_tcp(handle, endpoint_out, (uint16_t)(next_lockdown_packet_id + 1U), peer_mux_tx,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc != 0) {
                 print_libusb_error("ACK Lockdown DevicePublicKey response", rc);
@@ -2244,27 +2262,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     fputc('\n', stdout);
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
+    next_lockdown_packet_id = (uint16_t)(next_lockdown_packet_id + 2U);
     if (device_action && strcmp(device_action, "prepare") == 0) {
-        /*
-         * Preparation must also return basic identity fields. Otherwise the
-         * UI stays blank while the later authenticated StartSession/TLS step
-         * runs, and a pairing failure hides even the model and iOS version.
-         */
-        const char *basic_keys[] = {
-            "DeviceName", "DeviceClass", "ProductType",
-            "ProductVersion", "BuildVersion", "HardwareModel"
-        };
-        uint16_t basic_packet_id = 7;
-        for (size_t i = 0; i < sizeof(basic_keys) / sizeof(basic_keys[0]); ++i) {
-            int value_rc = lockdown_get_value(
-                handle, endpoint_in, endpoint_out, &peer_mux_tx,
-                source_port, lockdown_port, &send_seq, &recv_next,
-                basic_packet_id, basic_keys[i]
-            );
-            fprintf(stdout, "LOCKDOWN_BASIC_IDENTITY_RESULT key=%s rc=%d\n",
-                    basic_keys[i], value_rc);
-            basic_packet_id += 2;
-        }
         fprintf(stdout, "DEVICE_ACTION_PAIR_RECORD_PREPARATION_READY\n");
         return 0;
     }
@@ -2278,7 +2277,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=PAIR_RECORD_INVALID\n", device_action);
             return -31;
         }
-        uint16_t next_action_mux_packet_id = 7;
+        uint16_t next_action_mux_packet_id = next_lockdown_packet_id;
         int session_ssl_required = 0;
         int pair_rc = lockdown_pair_with_record(
             handle, endpoint_in, endpoint_out, &peer_mux_tx,
@@ -2329,9 +2328,12 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         return action_rc;
     }
 
+    /* A PairRecord means authenticate first; do not waste the Lockdown
+       connection window on dozens of unpaired requests before StartSession. */
+    uint16_t next_packet_id = next_lockdown_packet_id;
+    if (!pair_record_path || !pair_record_path[0]) {
     /* Some basic values may be readable before pairing. Probe each independently
        so one protected key does not prevent the remaining diagnostics. */
-    uint16_t next_packet_id = 7;
 
     /* First ask Lockdown for every unpaired value it is willing to expose.
        This is faster and substantially broader than querying only a hard-coded
@@ -2393,6 +2395,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     next_packet_id += 2;
     fprintf(stdout, "LOCKDOWN_EXTENDED_INFO_RESULT all=%d battery=%d storage=%d\n",
             all_values_rc, battery_values_rc, storage_values_rc);
+    } /* PairRecord absent: unpaired reads only */
 
     if (pair_record_path && pair_record_path[0]) {
         char *pair_record_dict = read_pair_record_dict(pair_record_path);
