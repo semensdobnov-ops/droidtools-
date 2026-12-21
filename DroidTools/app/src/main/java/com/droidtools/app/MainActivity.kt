@@ -714,19 +714,35 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
                 val info = contentResolver.openInputStream(uri)?.use { stream ->
                     PosterBoardPackageInfo.inspect(stream, displayName)
                 } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
+                val extractedFiles = if (info.isImportable) {
+                    val importFolder = java.io.File(cacheDir, "PosterBoardImports/${java.util.UUID.randomUUID()}")
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        PosterBoardPackageInfo.extractSafely(stream, importFolder)
+                    } ?: throw IllegalStateException("Не удалось повторно открыть архив для локального импорта.")
+                } else {
+                    emptyList()
+                }
                 runOnUiThread {
                     val summary = buildString {
-                        append(if (info.isImportable) "Архив распознан" else "Архив не прошёл проверку")
+                        append(if (info.isImportable) "Пакет проверен и подготовлен" else "Архив не прошёл проверку")
                         append("\nФайл: ").append(info.fileName)
-                        append("\nЭлементов: ").append(info.entryCount)
+                        append("\nЭлементов ZIP: ").append(info.entryCount)
                         append("\nДескрипторов: ").append(info.descriptorCount)
+                        if (info.descriptorFolders.isNotEmpty()) {
+                            append("\nID дескрипторов:")
+                            info.descriptorFolders.forEach { append("\n• ").append(it) }
+                        }
                         append("\nКонтейнер: ").append(if (info.hasContainer) "есть" else "нет")
                         append("\nБаза PosterBoard: ").append(if (info.containsPosterBoardDatabase) "есть" else "нет")
+                        if (info.isImportable) {
+                            append("\n\nЛокально распаковано файлов: ").append(extractedFiles.size)
+                            append("\nПапка подготовки: cache/PosterBoardImports/")
+                        }
                         if (info.warnings.isNotEmpty()) {
                             append("\n\nПредупреждения:")
                             info.warnings.forEach { append("\n• ").append(it) }
                         }
-                        append("\n\nЭто только проверка и импорт метаданных. Никакие файлы на iPhone/iPad не изменены.")
+                        append("\n\nПакет сохранён только в закрытой папке DroidTools. На iPhone/iPad ничего не записывалось и restore не запускался.")
                     }
                     posterBoardPackageStatus?.text = summary
                     posterBoardPackageStatus?.setTextColor(
