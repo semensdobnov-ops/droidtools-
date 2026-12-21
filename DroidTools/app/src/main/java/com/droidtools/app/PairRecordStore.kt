@@ -26,6 +26,7 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -88,7 +89,10 @@ internal object PairRecordStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val stored = prefs.getString(ENCRYPTED_RECORD, null)
         val previous = stored?.let { decryptRecord(it) }
-            ?.takeIf { it.deviceKeyFingerprint == fingerprint }
+            ?.takeIf {
+                it.deviceKeyFingerprint == fingerprint &&
+                    rootCertificateSupportsTlsClientSignature(it.rootCertificate)
+            }
 
         // SystemBUID identifies this host installation, so all paired devices
         // must share it. Migrate an existing record's BUID instead of changing it.
@@ -120,6 +124,23 @@ internal object PairRecordStore {
             pairRecordXml = record.toPairRecordXml(),
             tlsCredentialsPem = record.toTlsCredentialsPem()
         )
+    }
+
+    /**
+     * The native Lockdown TLS implementation presents RootCertificate as its
+     * client certificate (matching libimobiledevice's MbedTLS backend).
+     * Older DroidTools records marked the root key only for certificate
+     * signing, which excludes TLS client CertificateVerify. Regenerate those
+     * records while preserving this installation's HostID/SystemBUID.
+     */
+    private fun rootCertificateSupportsTlsClientSignature(encoded: ByteArray): Boolean = try {
+        val certificate = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(encoded)) as X509Certificate
+        val keyUsage = certificate.keyUsage
+        certificate.basicConstraints >= 0 &&
+            (keyUsage == null || (keyUsage.isNotEmpty() && keyUsage[0]))
+    } catch (_: Exception) {
+        false
     }
 
     private fun parseRsaPublicKey(der: ByteArray): PublicKey {
@@ -237,7 +258,7 @@ internal object PairRecordStore {
 
         val rootCert = certificate(
             rootName, rootName, rootPair.public, rootPair.private, BigInteger("1"),
-            true, KeyUsage.keyCertSign or KeyUsage.cRLSign, true
+            true, KeyUsage.digitalSignature or KeyUsage.keyCertSign or KeyUsage.cRLSign, true
         )
         val hostCert = certificate(
             rootName, hostName, hostPair.public, rootPair.private, BigInteger("2"),
