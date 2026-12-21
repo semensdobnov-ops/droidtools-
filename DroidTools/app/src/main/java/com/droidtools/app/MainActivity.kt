@@ -655,8 +655,14 @@ class MainActivity : Activity() {
         posterBoardCard.addView(actionButton("Моя библиотека Pocket Poster", false).apply {
             setOnClickListener { showPocketPosterLibrary() }
         }, spacedButtonParams())
-        posterBoardCard.addView(actionButton("Открыть каталог Cowabunga Wallpapers", true).apply {
-            setOnClickListener { showCowabungaWallpaperCatalog() }
+        posterBoardCard.addView(actionButton("Скачать обои", true).apply {
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cowabun.ga/wallpapers")))
+                } catch (_: Exception) {
+                    posterBoardPackageStatus?.text = "Не удалось открыть сайт. Проверь подключение к интернету и наличие браузера."
+                }
+            }
         }, spacedButtonParams())
         posterBoardPackageStatus = TextView(this).apply {
             text = "Библиотека пуста. Импортируй .tendies — пакет будет сохранён между запусками приложения. Пока доступна локальная подготовка; запись на iPhone ещё не включена."
