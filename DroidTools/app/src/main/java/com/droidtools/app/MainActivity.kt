@@ -1510,7 +1510,7 @@ class MainActivity : Activity() {
             // Pair, StartSession, or TLS.
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    renderDeviceSummary(result)
+                    safeRenderDeviceSummary(result)
                     val gotModel = result.contains("LOCKDOWN_GETVALUE key=ProductType value=")
                     val gotVersion = result.contains("LOCKDOWN_GETVALUE key=ProductVersion value=")
                     status.text = if (gotModel || gotVersion) {
@@ -1552,7 +1552,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                    renderDeviceSummary(result)
+                    safeRenderDeviceSummary(result)
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
@@ -1628,6 +1628,17 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun safeRenderDeviceSummary(result: String) {
+        try {
+            safeRenderDeviceSummary(result)
+        } catch (error: Exception) {
+            deviceTitle.text = "Устройство Apple обнаружено"
+            deviceSummary.text = "Не удалось обработать ответ iPhone. USB-соединение не закрыто.\\nПричина: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+            deviceInfo.text = "Ошибка обработки ответа Lockdown. Полный ответ оставлен в журнале ниже.\\n\\n$result"
+            status.text = "Ошибка чтения характеристик · смотри журнал"
+        }
+    }
 
     private fun renderDeviceSummary(result: String) {
         val normalized = result
