@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -32,7 +33,7 @@ import java.util.concurrent.FutureTask
 import java.io.File
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : Activity() {\n    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
@@ -48,6 +49,7 @@ class MainActivity : Activity() {
     private var darkTheme = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
+    private var posterBoardPackageStatus: TextView? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
@@ -591,6 +593,46 @@ class MainActivity : Activity() {
         })
         page.addView(compatibilityCard, matchWrap())
 
+        page.addView(sectionTitle("PosterBoard", "WALLPAPER STUDIO"))
+        val posterBoardCard = panel()
+        posterBoardCard.addView(TextView(this).apply {
+            text = "Импорт обоев и конфигураций"
+            textSize = 17f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+        })
+        posterBoardCard.addView(TextView(this).apply {
+            text = "Выбери архив .tendies от Nugget. DroidTools проверит структуру, число дескрипторов и наличие базы PosterBoard, не изменяя содержимое устройства."
+            textSize = 12f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        posterBoardCard.addView(actionButton("Импортировать .tendies", true).apply {
+            setOnClickListener {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/zip",
+                        "application/x-zip-compressed",
+                        "application/octet-stream"
+                    ))
+                }
+                startActivityForResult(picker, REQUEST_POSTERBOARD_PACKAGE)
+            }
+        })
+        posterBoardPackageStatus = TextView(this).apply {
+            text = "Пакет не выбран. Импорт пока работает в режиме проверки архива; запись на устройство будет добавлена после реализации и проверки BookRestore."
+            textSize = 12f
+            setTextColor(muted)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, dp(11), 0, 0)
+            setTextIsSelectable(true)
+        }
+        posterBoardCard.addView(posterBoardPackageStatus, matchWrap())
+        page.addView(posterBoardCard, matchWrap())
+
         page.addView(sectionTitle("Модули Nugget", "RESTORE AND CUSTOMIZATION"))
         fun addModuleCard(title: String, description: String, status: String) {
             val card = panel()
@@ -654,6 +696,50 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             addView(page)
+        }
+    }
+
+    @Deprecated("Use the document picker result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_POSTERBOARD_PACKAGE || resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        val displayName = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
+        } ?: "PosterBoard archive"
+        posterBoardPackageStatus?.text = "Проверка архива…"
+        ioExecutor.execute {
+            try {
+                val info = contentResolver.openInputStream(uri)?.use { stream ->
+                    PosterBoardPackageInfo.inspect(stream, displayName)
+                } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
+                runOnUiThread {
+                    val summary = buildString {
+                        append(if (info.isImportable) "Архив распознан" else "Архив не прошёл проверку")
+                        append("\\nФайл: ").append(info.fileName)
+                        append("\\nЭлементов: ").append(info.entryCount)
+                        append("\\nДескрипторов: ").append(info.descriptorCount)
+                        append("\\nКонтейнер: ").append(if (info.hasContainer) "есть" else "нет")
+                        append("\\nБаза PosterBoard: ").append(if (info.containsPosterBoardDatabase) "есть" else "нет")
+                        if (info.warnings.isNotEmpty()) {
+                            append("\\n\\nПредупреждения:")
+                            info.warnings.forEach { append("\\n• ").append(it) }
+                        }
+                        append("\\n\\nЭто только проверка и импорт метаданных. Никакие файлы на iPhone/iPad не изменены.")
+                    }
+                    posterBoardPackageStatus?.text = summary
+                    posterBoardPackageStatus?.setTextColor(
+                        if (info.isImportable) Color.rgb(39, 151, 103) else Color.rgb(205, 119, 42)
+                    )
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    posterBoardPackageStatus?.text =
+                        "Ошибка проверки архива: ${error.message ?: error.javaClass.simpleName}"
+                    posterBoardPackageStatus?.setTextColor(Color.rgb(205, 75, 75))
+                }
+            }
         }
     }
 
