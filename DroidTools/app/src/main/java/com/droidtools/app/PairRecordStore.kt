@@ -162,10 +162,11 @@ internal object PairRecordStore {
                     .chunked(64).joinToString("\n")
                 return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
             }
-            // Lockdown's TLS client identity is RootCertificate + RootPrivateKey,
-            // matching libimobiledevice. The private key is PKCS#8 encoded.
-            return pem("CERTIFICATE", rootCertificate) +
-                pem("PRIVATE KEY", rootPrivateKey)
+            // Lockdown's TLS client identity is the HOST certificate and
+            // matching HOST private key. RootCertificate/RootPrivateKey are
+            // the issuer CA pair, not the TLS client identity.
+            return pem("CERTIFICATE", hostCertificate) +
+                pem("PRIVATE KEY", hostPrivateKey)
         }
 
         fun toPairRecordXml(): String {
