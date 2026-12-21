@@ -2122,8 +2122,8 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
        This makes model/OS visible even if later key or TLS steps fail. */
     uint16_t next_lockdown_packet_id = 5;
     const char *basic_identity_keys[] = {
-        "DeviceName", "DeviceClass", "ProductType",
-        "ProductVersion", "BuildVersion", "HardwareModel"
+        "ProductType", "ProductVersion", "DeviceName",
+        "DeviceClass", "BuildVersion", "HardwareModel"
     };
     for (size_t i = 0; i < sizeof(basic_identity_keys) / sizeof(basic_identity_keys[0]); ++i) {
         int basic_rc = lockdown_get_value(
