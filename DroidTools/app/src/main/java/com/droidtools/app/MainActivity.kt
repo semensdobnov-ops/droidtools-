@@ -767,11 +767,10 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
             compareOsVersions(version, "18.1.1") <= 0
         val bookInRange = compareOsVersions(version, "18.2") >= 0 &&
             compareOsVersions(version, "26.1") <= 0
-        val bookBlockedByBuild = compareOsVersions(version, "18.7.5") >= 0 &&
-            compareOsVersions(version, "19.0") < 0
         val featureFlagsBlocked = compareOsVersions(version, "26.2") >= 0
         val nuggetIos27Unsupported = compareOsVersions(version, "27.0") >= 0
-        val mobileGestaltBlockedOn18 = bookBlockedByBuild
+        val mobileGestaltBlockedOn18 = compareOsVersions(version, "18.7.5") >= 0 &&
+            compareOsVersions(version, "19.0") < 0
 
         if (nuggetIos27Unsupported) {
             return platform + " " + version +
@@ -792,18 +791,21 @@ class MainActivity : Activity() {\n    companion object { private const val REQU
             )
             append("\n\nBookRestore: ").append(
                 when {
-                    bookBlockedByBuild -> "отключён для этой ветки версий начиная с 18.7.5."
-                    bookInRange -> "версия попадает в общий диапазон 18.2–26.1; требуется отдельная проверка конкретной сборки."
+                    bookInRange -> "версия попадает в официальный диапазон Nugget 18.2–26.1; это предварительная совместимость, не гарантия применения."
                     else -> "эта версия вне известного диапазона 18.2–26.1."
                 }
             )
             append("\n\nMobileGestalt / AI Enabler: ").append(
                 when {
                     featureFlagsBlocked -> "не поддерживается на версиях 26.2 и новее; модуль отключён."
-                    mobileGestaltBlockedOn18 -> "методы BookRestore / MobileGestalt пропатчены в iOS 18.7.5 и новее; модуль отключён."
+                    mobileGestaltBlockedOn18 -> "MobileGestalt-твики пропатчены в iOS 18.7.5 и новее; это ограничение не блокирует BookRestore или PosterBoard автоматически."
                     bookInRange -> "общий диапазон BookRestore 18.2–26.1, но для конкретной сборки всё равно нужна отдельная проверка."
                     else -> "совместимость конкретного метода не подтверждена; модуль пока только информационный."
                 }
+            )
+            append("\n\nPosterBoard: ").append(
+                if (bookInRange) "для импорта и применения обоев есть смысл продолжать проверку через BookRestore; совместимость iPhone SE 2 должна быть подтверждена отдельным тестом."
+                else "метод BookRestore вне поддерживаемого диапазона; применение отключено."
             )
             append("\n\nНи одна операция изменения системы не запускается автоматически. Эти диапазоны используются как предварительный фильтр, а не как гарантия успешной модификации.")
         }
