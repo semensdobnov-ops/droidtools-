@@ -623,6 +623,47 @@ class MainActivity : Activity() {
         })
         page.addView(compatibilityCard, matchWrap())
 
+        page.addView(sectionTitle("Защита версии iOS", "FIRMWARE SAFETY LOCK"))
+        val firmwareLockCard = panel()
+        val firmwareLockStatus = TextView(this).apply {
+            text = "Целевая версия: iOS 18.7.8\\nПроверка ещё не выполнялась."
+            textSize = 13f
+            setTextColor(ink)
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+        firmwareLockCard.addView(firmwareLockStatus)
+        firmwareLockCard.addView(actionButton("Проверить блокировку обновления", true).apply {
+            setOnClickListener {
+                val product = lastProductType
+                val version = lastProductVersion
+                val isTargetModel = product == "iPhone12,8"
+                val isTargetVersion = version == "18.7.8"
+                firmwareLockStatus.text = when {
+                    product == null || version == null ->
+                        "НЕ ПРОВЕРЕНО\\nСначала подключи iPhone и получи сведения через USB. Никакие действия не выполняются."
+                    !isTargetModel ->
+                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\\nОбнаружен идентификатор $product, ожидался iPhone SE (2020) · iPhone12,8. Прошивка и данные не затрагиваются."
+                    !isTargetVersion ->
+                        "ОПЕРАЦИЯ ЗАБЛОКИРОВАНА\\nОбнаружена iOS $version, ожидалась строго 18.7.8. Обновление, прошивка и восстановление запрещены."
+                    else ->
+                        "ЦЕЛЕВОЕ УСТРОЙСТВО ПОДТВЕРЖДЕНО\\niPhone SE (2020) · iOS 18.7.8.\\nЗащита: обновление iOS и прошивка не допускаются.\\nВажно: создание/проверка backup и механизм установки пока не реализованы. Стирание и restore остаются заблокированы."
+                }
+                firmwareLockStatus.setTextColor(
+                    if (isTargetModel && isTargetVersion) Color.rgb(39, 151, 103)
+                    else if (product == null || version == null) ink
+                    else Color.rgb(205, 75, 75)
+                )
+            }
+        })
+        firmwareLockCard.addView(TextView(this).apply {
+            text = "Эта проверка только читает модель и версию из уже полученных сведений. Она не запускает обновление, прошивку, стирание, резервное копирование или восстановление."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(9), 0, 0)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        page.addView(firmwareLockCard, matchWrap())
+
         page.addView(sectionTitle("PosterBoard", "WALLPAPER STUDIO"))
         val posterBoardCard = panel()
         posterBoardCard.addView(TextView(this).apply {
