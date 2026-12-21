@@ -2660,6 +2660,38 @@ static int run_probe(uint8_t bus, uint8_t address,
             goto cleanup;
         }
 
+        /* Some iOS builds emit a short protocol-6 notification before the
+         * VERSION reply. A real usbmux TCP frame must contain the 16-byte
+         * v2 mux header plus a 20-byte TCP header (36 bytes minimum), so a
+         * 24-byte frame is not a usable TCP segment. Do not abort VERSION
+         * negotiation on this one known short pre-version frame; record it
+         * and keep the already-armed IN transfer waiting for VERSION.
+         * All other unexpected protocols/lengths remain fatal. */
+        if (protocol == 6 && packet_length == 24 && received == 24 &&
+            get_be32(rx_buffer + 8) == 0xfeedface) {
+            fprintf(stdout,
+                    "USBMUX_PRE_VERSION_SHORT_TCP_SKIPPED length=%u bytes=%d prefix=",
+                    packet_length, received);
+            for (int i = 0; i < received && i < 24; ++i)
+                fprintf(stdout, "%02x", rx_buffer[i]);
+            fprintf(stdout, "\\n");
+            fflush(stdout);
+
+            state.done = 0;
+            state.status = LIBUSB_TRANSFER_ERROR;
+            state.actual_length = 0;
+            memset(rx_buffer, 0, RX_CAPACITY);
+            libusb_fill_bulk_transfer(rx, handle, ep_in, rx_buffer, RX_CAPACITY,
+                                      rx_complete, &state, 7000);
+            rc = libusb_submit_transfer(rx);
+            if (rc != 0) {
+                print_libusb_error("re-arm USB receive after short pre-version TCP frame", rc);
+                libusb_release_interface(handle, interface_number);
+                goto cleanup;
+            }
+            continue;
+        }
+
         if (protocol == 1) { /* MUX_PROTO_CONTROL */
             ++skipped_control_frames;
             fprintf(stdout,
