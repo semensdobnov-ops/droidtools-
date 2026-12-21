@@ -655,6 +655,9 @@ class MainActivity : Activity() {
         posterBoardCard.addView(actionButton("Моя библиотека Pocket Poster", false).apply {
             setOnClickListener { showPocketPosterLibrary() }
         }, spacedButtonParams())
+        posterBoardCard.addView(actionButton("Открыть каталог Cowabunga Wallpapers", true).apply {
+            setOnClickListener { showCowabungaWallpaperCatalog() }
+        }, spacedButtonParams())
         posterBoardPackageStatus = TextView(this).apply {
             text = "Библиотека пуста. Импортируй .tendies — пакет будет сохранён между запусками приложения. Пока доступна локальная подготовка; запись на iPhone ещё не включена."
             textSize = 12f
@@ -765,6 +768,122 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+
+    private data class RemotePosterWallpaper(
+        val name: String,
+        val description: String,
+        val author: String,
+        val downloadUrl: String,
+        val previewUrl: String
+    )
+
+    private fun showCowabungaWallpaperCatalog() {
+        posterBoardPackageStatus?.text = "Загружаю каталог Cowabunga…"
+        ioExecutor.execute {
+            try {
+                val entries = listOf(
+                    "Custom" to "https://raw.githubusercontent.com/SerStars/Nugget-Wallpapers/main/wallpapers-custom.json",
+                    "Apple" to "https://raw.githubusercontent.com/SerStars/Nugget-Wallpapers/main/wallpapers-apple.json"
+                )
+                val wallpapers = entries.flatMap { (category, url) ->
+                    val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 20000
+                    connection.setRequestProperty("User-Agent", "DroidTools/PosterBoard")
+                    try {
+                        require(connection.responseCode in 200..299) { "Каталог $category недоступен: HTTP ${connection.responseCode}" }
+                        val json = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val array = org.json.JSONArray(json)
+                        (0 until array.length()).mapNotNull { index ->
+                            val item = array.optJSONObject(index) ?: return@mapNotNull null
+                            val relative = item.optString("url")
+                            val preview = item.optString("preview")
+                            if (relative.isBlank() || relative == "null") return@mapNotNull null
+                            val base = "https://raw.githubusercontent.com/SerStars/Nugget-Wallpapers/main/"
+                            RemotePosterWallpaper(
+                                name = item.optString("name", "Wallpaper"),
+                                description = item.optString("description", ""),
+                                author = item.optString("authors", ""),
+                                downloadUrl = if (relative.startsWith("https://")) relative else base + relative,
+                                previewUrl = if (preview.startsWith("https://")) preview else base + preview
+                            )
+                        }
+                    } finally { connection.disconnect() }
+                }
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (wallpapers.isEmpty()) {
+                        posterBoardPackageStatus?.text = "Каталог пуст."
+                        return@runOnUiThread
+                    }
+                    val labels = wallpapers.map { item ->
+                        item.name + if (item.author.isNotBlank()) " · ${item.author}" else ""
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Cowabunga Wallpapers · ${wallpapers.size}")
+                        .setItems(labels) { _, which -> confirmCowabungaDownload(wallpapers[which]) }
+                        .setNegativeButton("Закрыть", null)
+                        .show()
+                    posterBoardPackageStatus?.text = "Каталог загружен: ${wallpapers.size} обоев. Выбери понравившееся."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    posterBoardPackageStatus?.text = "Не удалось загрузить каталог: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }
+    }
+
+    private fun confirmCowabungaDownload(item: RemotePosterWallpaper) {
+        val details = buildString {
+            append(item.description)
+            if (item.author.isNotBlank()) append("\\n\\nАвтор: ").append(item.author)
+            append("\\n\\nФайл будет загружен и проверен как .tendies, затем сохранён в локальную библиотеку. На iPhone ничего не устанавливается.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(item.name)
+            .setMessage(details)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Скачать") { _, _ ->
+                posterBoardPackageStatus?.text = "Скачиваю ${item.name}…"
+                ioExecutor.execute {
+                    try {
+                        val uri = java.net.URL(item.downloadUrl)
+                        require(uri.protocol == "https" && (uri.host == "raw.githubusercontent.com" || uri.host == "atums.world")) {
+                            "Недоверенный адрес загрузки."
+                        }
+                        val connection = uri.openConnection() as java.net.HttpURLConnection
+                        connection.connectTimeout = 15000
+                        connection.readTimeout = 60000
+                        connection.setRequestProperty("User-Agent", "DroidTools/PosterBoard")
+                        try {
+                            require(connection.responseCode in 200..299) { "Ошибка загрузки: HTTP ${connection.responseCode}" }
+                            val length = connection.contentLengthLong
+                            require(length <= 150L * 1024L * 1024L) { "Файл слишком большой." }
+                            val itemSaved = connection.inputStream.use { stream ->
+                                PocketPosterLibrary.importPackage(
+                                    this,
+                                    stream,
+                                    item.name.replace(Regex("[^A-Za-z0-9._ -]"), "_") + ".tendies"
+                                )
+                            }
+                            runOnUiThread {
+                                posterBoardPackageStatus?.text =
+                                    "Загружено из Cowabunga: ${item.name}\\nФайлов: ${itemSaved.fileCount}\\nДескрипторов: ${itemSaved.descriptorCount}\\nСохранено в библиотеку. Устройство пока не изменялось."
+                                posterBoardPackageStatus?.setTextColor(Color.rgb(39, 151, 103))
+                            }
+                        } finally { connection.disconnect() }
+                    } catch (error: Exception) {
+                        runOnUiThread {
+                            posterBoardPackageStatus?.text = "Ошибка загрузки: ${error.message ?: error.javaClass.simpleName}"
+                            posterBoardPackageStatus?.setTextColor(Color.rgb(205, 75, 75))
+                        }
+                    }
+                }
+            }
+            .show()
     }
 
     private fun showPocketPosterLibrary() {
