@@ -26,7 +26,7 @@ data class PosterBoardPackageInfo(
         private val DESCRIPTOR_FOLDER = Regex("(?:^|/)(?:descriptor|descriptors)/([^/]+)/$", RegexOption.IGNORE_CASE)
 
         private fun safeEntryName(rawName: String): String {
-            val name = rawName.replace('\\\\', '/')
+            val name = rawName.replace('\\', '/')
             require(name.isNotBlank() && !name.startsWith("/") &&
                 !Regex("^[A-Za-z]:").containsMatchIn(name) &&
                 name.split('/').none { it == ".." || it == "." }) {
