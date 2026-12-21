@@ -71,6 +71,8 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
+                    lastProductType = null
+                    lastProductVersion = null
                     status.text = "Устройство Apple отключено"
                     deviceInfo.text = "Подключи iPhone или iPad по USB."
                     deviceTitle.text = "Устройство Apple не подключено"
