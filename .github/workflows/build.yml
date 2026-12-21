@@ -88,16 +88,16 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.9-Signed-APK
+          name: DroidTools-0.11.10-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Publish direct APK download
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.9
-          name: DroidTools 0.11.9
-          body: "DroidTools 0.11.9. Streams the first Lockdown ProductType and ProductVersion responses directly to the UI as soon as they arrive. Preserves early identity before DevicePublicKey/Pair/TLS and skips the long unpaired sweep when a saved PairRecord is available. Fixes a TLS client-certificate usage restriction in generated PairRecords: RootCertificate now permits digitalSignature as required for the MbedTLS client-auth path. Existing encrypted records whose root certificate lacks that usage are regenerated while preserving the installation HostID and SystemBUID. Keeps photo browsing. Restart/shutdown/Recovery still require real-device verification; DFU remains a hardware-button sequence."
+          tag_name: v0.11.10
+          name: DroidTools 0.11.10
+          body: "DroidTools 0.11.10. Live streaming of ProductType and ProductVersion from Lockdown to the UI; first identity requests prioritize model and OS version. Authenticated scans skip slow unpaired GetValue sweeps. Fixes RootCertificate KeyUsage for the MbedTLS Lockdown client-auth path and migrates previously saved PairRecords whose root certificate lacks digitalSignature. Stores encrypted PairRecords per DevicePublicKey fingerprint, preserving separate pairing identities for iPhone and iPad while keeping one HostID/SystemBUID for this app installation. Photo access preserved. Device-management commands remain unverified on physical hardware; DFU is a physical-button sequence."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
