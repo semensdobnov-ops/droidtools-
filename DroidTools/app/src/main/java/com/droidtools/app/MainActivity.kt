@@ -805,7 +805,8 @@ class MainActivity : Activity() {
         device: UsbDevice,
         pairRecordXml: String? = null,
         tlsCredentialsPem: String? = null,
-        action: String? = null
+        action: String? = null,
+        onOutputLine: ((String) -> Unit)? = null
     ): String {
         require(action == null || action in setOf("prepare", "restart", "shutdown", "recovery")) {
             "Недопустимая команда управления устройством"
@@ -878,7 +879,20 @@ class MainActivity : Activity() {
             // The helper has already received its own copy before it starts.
         }
         val outputTask = FutureTask<String> {
-            process.inputStream.bufferedReader().use { it.readText().trim() }
+            val collected = StringBuilder()
+            process.inputStream.bufferedReader().use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (collected.isNotEmpty()) collected.append('\n')
+                    collected.append(line)
+                    try {
+                        onOutputLine?.invoke(line)
+                    } catch (_: Exception) {
+                        // A UI observer must never interrupt native pipe draining.
+                    }
+                }
+            }
+            collected.toString().trim()
         }
         Thread(outputTask, "DroidTools-native-usbmux-output").apply {
             isDaemon = true
@@ -1052,8 +1066,33 @@ class MainActivity : Activity() {
             // public key without running the full unpaired information sweep.
             // The complete sweep is performed once, after the saved PairRecord
             // has opened an authenticated Lockdown session.
+            val liveIdentityLines = StringBuilder()
             var result = try {
-                runNativeUsbMuxProbe(device, action = "prepare")
+                runNativeUsbMuxProbe(
+                    device,
+                    action = "prepare",
+                    onOutputLine = { line ->
+                        if (line.startsWith("LOCKDOWN_GETVALUE key=") &&
+                            line.contains(" value=") &&
+                            Regex("key=(ProductType|ProductVersion|DeviceName|DeviceClass|BuildVersion|HardwareModel)\\b").containsMatchIn(line)
+                        ) {
+                            val snapshot = synchronized(liveIdentityLines) {
+                                if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\n')
+                                liveIdentityLines.append(line)
+                                liveIdentityLines.toString()
+                            }
+                            if (line.contains("key=ProductType") || line.contains("key=ProductVersion")) {
+                                runOnUiThread {
+                                    if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                                        renderDeviceSummary(snapshot)
+                                        status.text = "Получены модель и версия · продолжаю диагностику"
+                                        deviceInfo.text = "Базовые сведения поступают напрямую от Lockdown. Проверка доверия и TLS ещё не запускалась.\\n\\n$snapshot"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                )
             } catch (e: Exception) {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
