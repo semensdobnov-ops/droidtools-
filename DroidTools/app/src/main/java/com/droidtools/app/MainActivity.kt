@@ -33,7 +33,8 @@ import java.util.concurrent.FutureTask
 import java.io.File
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {\n    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107 }
+class MainActivity : Activity() {
+    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
