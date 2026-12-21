@@ -36,7 +36,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107 }
+    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
@@ -664,6 +664,32 @@ class MainActivity : Activity() {
         })
         page.addView(firmwareLockCard, matchWrap())
 
+        page.addView(sectionTitle("Проверка резервной копии", "BACKUP INSPECTOR"))
+        val backupCard = panel()
+        backupCard.addView(TextView(this).apply {
+            text = "Безопасная проверка Manifest.db"
+            textSize = 16f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+        })
+        backupCard.addView(TextView(this).apply {
+            text = "Выбери Manifest.db из уже существующей незашифрованной резервной копии Apple. DroidTools откроет базу только для чтения и проверит целостность, не изменяя файл и не отправляя команды iPhone."
+            textSize = 12f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(6), 0, dp(12))
+        })
+        backupCard.addView(actionButton("Выбрать Manifest.db для проверки", true).apply {
+            setOnClickListener {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/octet-stream"
+                }
+                startActivityForResult(picker, REQUEST_BACKUP_MANIFEST)
+            }
+        })
+        page.addView(backupCard, matchWrap())
+
         page.addView(sectionTitle("PosterBoard", "WALLPAPER STUDIO"))
         val posterBoardCard = panel()
         posterBoardCard.addView(TextView(this).apply {
@@ -785,8 +811,27 @@ class MainActivity : Activity() {
     @Deprecated("Use the document picker result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_POSTERBOARD_PACKAGE || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        if (requestCode == REQUEST_BACKUP_MANIFEST) {
+            ioExecutor.execute {
+                val result = try {
+                    val temp = File(cacheDir, "backup-manifest-" + System.currentTimeMillis() + ".db")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
+                    try { BackupManifestInspector.inspect(temp) } finally { temp.delete() }
+                } catch (error: Exception) {
+                    "Проверка не выполнена: " + (error.message ?: error.javaClass.simpleName)
+                }
+                runOnUiThread {
+                    AlertDialog.Builder(this).setTitle("Результат проверки backup").setMessage(result)
+                        .setPositiveButton("ОК", null).show()
+                }
+            }
+            return
+        }
+        if (requestCode != REQUEST_POSTERBOARD_PACKAGE) return
         val displayName = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
             val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
@@ -798,19 +843,17 @@ class MainActivity : Activity() {
                     PocketPosterLibrary.importPackage(this, stream, displayName)
                 } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
                 runOnUiThread {
-                    val warning = if (item.containsDatabase) {
-                        "\nВНИМАНИЕ: архив содержит базу PosterBoard. Её нельзя автоматически заменять."
-                    } else ""
-                    posterBoardPackageStatus?.text =
-                        "Добавлено в Pocket Poster\nФайл: ${item.fileName}\nДескрипторов: ${item.descriptorCount}\nФайлов: ${item.fileCount}\nКонтейнер: ${if (item.hasContainer) "есть" else "нет"}\nПостоянное хранение: включено\nПапка: files/pocket-poster/packages/${
-                            item.id
-                        }$warning\n\nПакет сохранён локально. Устройство Apple не изменялось."
+                    val warning = if (item.containsDatabase) "\nВНИМАНИЕ: архив содержит базу PosterBoard. Её нельзя автоматически заменять." else ""
+                    posterBoardPackageStatus?.text = "Добавлено в Pocket Poster\nФайл: " + item.fileName +
+                        "\nДескрипторов: " + item.descriptorCount + "\nФайлов: " + item.fileCount +
+                        "\nКонтейнер: " + (if (item.hasContainer) "есть" else "нет") +
+                        "\nПостоянное хранение: включено\nПапка: files/pocket-poster/packages/" + item.id + warning +
+                        "\n\nПакет сохранён локально. Устройство Apple не изменялось."
                     posterBoardPackageStatus?.setTextColor(Color.rgb(39, 151, 103))
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    posterBoardPackageStatus?.text =
-                        "Ошибка импорта: ${error.message ?: error.javaClass.simpleName}"
+                    posterBoardPackageStatus?.text = "Ошибка импорта: " + (error.message ?: error.javaClass.simpleName)
                     posterBoardPackageStatus?.setTextColor(Color.rgb(205, 75, 75))
                 }
             }
