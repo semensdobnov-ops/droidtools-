@@ -473,7 +473,7 @@ class MainActivity : Activity() {
             }
         }
         val threeToolsTab = sectionTab("3uTools")
-        val nuggetTab = sectionTab("Nugget")
+        val nuggetTab = sectionTab("Pocket Poster")
         fun showAppSection(showNugget: Boolean) {
             scrollContainer.visibility = if (showNugget) View.GONE else View.VISIBLE
             nuggetScroll.visibility = if (showNugget) View.VISIBLE else View.GONE
@@ -720,12 +720,12 @@ class MainActivity : Activity() {
                 } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
                 runOnUiThread {
                     val warning = if (item.containsDatabase) {
-                        "\\nВНИМАНИЕ: архив содержит базу PosterBoard. Её нельзя автоматически заменять."
+                        "\nВНИМАНИЕ: архив содержит базу PosterBoard. Её нельзя автоматически заменять."
                     } else ""
                     posterBoardPackageStatus?.text =
-                        "Добавлено в Pocket Poster\\nФайл: ${item.fileName}\\nДескрипторов: ${item.descriptorCount}\\nФайлов: ${item.fileCount}\\nКонтейнер: ${if (item.hasContainer) "есть" else "нет"}\\nПостоянное хранение: включено\\nПапка: files/pocket-poster/packages/${
+                        "Добавлено в Pocket Poster\nФайл: ${item.fileName}\nДескрипторов: ${item.descriptorCount}\nФайлов: ${item.fileCount}\nКонтейнер: ${if (item.hasContainer) "есть" else "нет"}\nПостоянное хранение: включено\nПапка: files/pocket-poster/packages/${
                             item.id
-                        }$warning\\n\\nПакет сохранён локально. Устройство Apple не изменялось."
+                        }$warning\n\nПакет сохранён локально. Устройство Apple не изменялось."
                     posterBoardPackageStatus?.setTextColor(Color.rgb(39, 151, 103))
                 }
             } catch (error: Exception) {
@@ -757,11 +757,11 @@ class MainActivity : Activity() {
                 val item = items[which]
                 val details = buildString {
                     append("Пакет: ").append(item.fileName)
-                    append("\\nДескрипторов: ").append(item.descriptorCount)
-                    append("\\nФайлов: ").append(item.fileCount)
-                    append("\\nКонтейнер: ").append(if (item.hasContainer) "есть" else "нет")
-                    append("\\nБаза PosterBoard: ").append(if (item.containsDatabase) "есть" else "нет")
-                    append("\\n\\nПакет хранится локально в приложении. Отправка на iPhone пока не выполняется.")
+                    append("\nДескрипторов: ").append(item.descriptorCount)
+                    append("\nФайлов: ").append(item.fileCount)
+                    append("\nКонтейнер: ").append(if (item.hasContainer) "есть" else "нет")
+                    append("\nБаза PosterBoard: ").append(if (item.containsDatabase) "есть" else "нет")
+                    append("\n\nПакет хранится локально в приложении. Отправка на iPhone пока не выполняется.")
                 }
                 AlertDialog.Builder(this)
                     .setTitle("Пакет PosterBoard")
@@ -1634,8 +1634,8 @@ class MainActivity : Activity() {
             renderDeviceSummary(result)
         } catch (error: Exception) {
             deviceTitle.text = "Устройство Apple обнаружено"
-            deviceSummary.text = "Не удалось обработать ответ iPhone. USB-соединение не закрыто.\\nПричина: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
-            deviceInfo.text = "Ошибка обработки ответа Lockdown. Полный ответ оставлен в журнале ниже.\\n\\n$result"
+            deviceSummary.text = "Не удалось обработать ответ iPhone. USB-соединение не закрыто.\nПричина: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+            deviceInfo.text = "Ошибка обработки ответа Lockdown. Полный ответ оставлен в журнале ниже.\n\n$result"
             status.text = "Ошибка чтения характеристик · смотри журнал"
         }
     }
