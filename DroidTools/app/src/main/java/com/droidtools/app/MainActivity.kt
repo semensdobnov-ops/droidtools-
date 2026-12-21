@@ -532,7 +532,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(50), dp(50))
         })
         header.addView(TextView(this).apply {
-            text = "Nugget"
+            text = "Pocket Poster"
             textSize = 23f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
@@ -540,7 +540,7 @@ class MainActivity : Activity() {
         })
         page.addView(header)
         page.addView(TextView(this).apply {
-            text = "Кастомизация iOS и iPadOS"
+            text = "Библиотека обоев PosterBoard для iPhone и iPad"
             textSize = 14f
             setTextColor(muted)
             setPadding(0, dp(7), 0, dp(20))
@@ -548,13 +548,13 @@ class MainActivity : Activity() {
 
         val intro = panel()
         intro.addView(TextView(this).apply {
-            text = "Центр кастомизации"
+            text = "Pocket Poster Studio"
             textSize = 19f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
         })
         intro.addView(TextView(this).apply {
-            text = "Здесь будут собраны функции Nugget в одном интерфейсе DroidTools. Перед каждой модификацией приложение проверяет модель устройства, версию системы и совместимость метода."
+            text = "Импортируй пакеты .tendies, храни их в собственной библиотеке и проверяй содержимое перед подготовкой установки. Подключение к iPhone и применение обоев добавим отдельным безопасным этапом."
             textSize = 13f
             setTextColor(muted)
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -623,8 +623,11 @@ class MainActivity : Activity() {
                 startActivityForResult(picker, REQUEST_POSTERBOARD_PACKAGE)
             }
         })
+        posterBoardCard.addView(actionButton("Моя библиотека Pocket Poster", false).apply {
+            setOnClickListener { showPocketPosterLibrary() }
+        }, spacedButtonParams())
         posterBoardPackageStatus = TextView(this).apply {
-            text = "Пакет не выбран. Выбери .tendies: DroidTools проверит его и подготовит локальную копию. Установка на iPhone пока отключена до проверки BookRestore."
+            text = "Библиотека пуста. Импортируй .tendies — пакет будет сохранён между запусками приложения. Пока доступна локальная подготовка; запись на iPhone ещё не включена."
             textSize = 12f
             setTextColor(muted)
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -684,7 +687,7 @@ class MainActivity : Activity() {
         })
         page.addView(safetyCard, matchWrap())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS · NUGGET MODULE"
+            text = "DROIDTOOLS · POCKET POSTER"
             textSize = 10f
             letterSpacing = 0.12f
             gravity = Gravity.CENTER
@@ -709,55 +712,72 @@ class MainActivity : Activity() {
             val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
             if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
         } ?: "PosterBoard archive"
-        posterBoardPackageStatus?.text = "Проверка архива…"
+        posterBoardPackageStatus?.text = "Проверяю и сохраняю пакет в библиотеку…"
         ioExecutor.execute {
             try {
-                val info = contentResolver.openInputStream(uri)?.use { stream ->
-                    PosterBoardPackageInfo.inspect(stream, displayName)
+                val item = contentResolver.openInputStream(uri)?.use { stream ->
+                    PocketPosterLibrary.import(this, stream, displayName)
                 } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
-                val extractedFiles = if (info.isImportable) {
-                    val importFolder = java.io.File(cacheDir, "PosterBoardImports/${java.util.UUID.randomUUID()}")
-                    contentResolver.openInputStream(uri)?.use { stream ->
-                        PosterBoardPackageInfo.extractSafely(stream, importFolder)
-                    } ?: throw IllegalStateException("Не удалось повторно открыть архив для локального импорта.")
-                } else {
-                    emptyList()
-                }
                 runOnUiThread {
-                    val summary = buildString {
-                        append(if (info.isImportable) "Пакет проверен и подготовлен" else "Архив не прошёл проверку")
-                        append("\nФайл: ").append(info.fileName)
-                        append("\nЭлементов ZIP: ").append(info.entryCount)
-                        append("\nДескрипторов: ").append(info.descriptorCount)
-                        if (info.descriptorFolders.isNotEmpty()) {
-                            append("\nID дескрипторов:")
-                            info.descriptorFolders.forEach { append("\n• ").append(it) }
-                        }
-                        append("\nКонтейнер: ").append(if (info.hasContainer) "есть" else "нет")
-                        append("\nБаза PosterBoard: ").append(if (info.containsPosterBoardDatabase) "есть" else "нет")
-                        if (info.isImportable) {
-                            append("\n\nЛокально распаковано файлов: ").append(extractedFiles.size)
-                            append("\nПапка подготовки: cache/PosterBoardImports/")
-                        }
-                        if (info.warnings.isNotEmpty()) {
-                            append("\n\nПредупреждения:")
-                            info.warnings.forEach { append("\n• ").append(it) }
-                        }
-                        append("\n\nПакет сохранён только в закрытой папке DroidTools. На iPhone/iPad ничего не записывалось и restore не запускался.")
-                    }
-                    posterBoardPackageStatus?.text = summary
-                    posterBoardPackageStatus?.setTextColor(
-                        if (info.isImportable) Color.rgb(39, 151, 103) else Color.rgb(205, 119, 42)
-                    )
+                    val warning = if (item.containsDatabase) {
+                        "\\nВНИМАНИЕ: архив содержит базу PosterBoard. Её нельзя автоматически заменять."
+                    } else ""
+                    posterBoardPackageStatus?.text =
+                        "Добавлено в Pocket Poster\\nФайл: ${item.fileName}\\nДескрипторов: ${item.descriptorCount}\\nФайлов: ${item.fileCount}\\nКонтейнер: ${if (item.hasContainer) "есть" else "нет"}\\nПостоянное хранение: включено\\nПапка: files/pocket-poster/packages/${
+                            item.id
+                        }$warning\\n\\nПакет сохранён локально. Устройство Apple не изменялось."
+                    posterBoardPackageStatus?.setTextColor(Color.rgb(39, 151, 103))
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     posterBoardPackageStatus?.text =
-                        "Ошибка проверки архива: ${error.message ?: error.javaClass.simpleName}"
+                        "Ошибка импорта: ${error.message ?: error.javaClass.simpleName}"
                     posterBoardPackageStatus?.setTextColor(Color.rgb(205, 75, 75))
                 }
             }
         }
+    }
+
+    private fun showPocketPosterLibrary() {
+        val items = PocketPosterLibrary.list(this)
+        if (items.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Pocket Poster")
+                .setMessage("Библиотека пока пуста. Импортируй файл .tendies.")
+                .setPositiveButton("Понятно", null)
+                .show()
+            return
+        }
+        val labels = items.map {
+            "${it.fileName} · ${it.descriptorCount} дескрипторов · ${it.fileCount} файлов"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Библиотека Pocket Poster · ${items.size}")
+            .setItems(labels) { _, which ->
+                val item = items[which]
+                val details = buildString {
+                    append("Пакет: ").append(item.fileName)
+                    append("\\nДескрипторов: ").append(item.descriptorCount)
+                    append("\\nФайлов: ").append(item.fileCount)
+                    append("\\nКонтейнер: ").append(if (item.hasContainer) "есть" else "нет")
+                    append("\\nБаза PosterBoard: ").append(if (item.containsDatabase) "есть" else "нет")
+                    append("\\n\\nПакет хранится локально в приложении. Отправка на iPhone пока не выполняется.")
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Пакет PosterBoard")
+                    .setMessage(details)
+                    .setNegativeButton("Закрыть", null)
+                    .setNeutralButton("Удалить") { _, _ ->
+                        if (PocketPosterLibrary.remove(item)) {
+                            posterBoardPackageStatus?.text = "Пакет удалён из библиотеки."
+                        } else {
+                            posterBoardPackageStatus?.text = "Не удалось удалить пакет."
+                        }
+                    }
+                    .show()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun compareOsVersions(first: String, second: String): Int {
