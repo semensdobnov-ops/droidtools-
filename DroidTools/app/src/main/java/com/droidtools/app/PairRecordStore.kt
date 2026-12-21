@@ -207,11 +207,11 @@ internal object PairRecordStore {
                     .chunked(64).joinToString("\n")
                 return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
             }
-            // DroidTools uses the MbedTLS path used by libimobiledevice:
-            // RootCertificate + RootPrivateKey are configured as the TLS
-            // client identity and trust certificate for Lockdown.
-            return pem("CERTIFICATE", hostCertificate) +
-                pem("PRIVATE KEY", hostPrivateKey)
+            // Lockdown StartSession TLS uses the pairing root identity, matching
+            // libimobiledevice: RootCertificate + RootPrivateKey. HostCertificate
+            // is retained in the PairRecord for the Pair protocol, not TLS setup.
+            return pem("CERTIFICATE", rootCertificate) +
+                pem("PRIVATE KEY", rootPrivateKey)
         }
 
         fun toPairRecordXml(): String {
