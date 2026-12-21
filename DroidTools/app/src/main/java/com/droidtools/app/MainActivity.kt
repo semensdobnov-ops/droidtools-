@@ -1058,6 +1058,24 @@ class MainActivity : Activity() {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
 
+            // Render unpaired identity as soon as the first USBMux/Lockdown
+            // pass returns. This display must not wait for certificate creation,
+            // Pair, StartSession, or TLS.
+            runOnUiThread {
+                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                    renderDeviceSummary(result)
+                    val gotModel = result.contains("LOCKDOWN_GETVALUE key=ProductType value=")
+                    val gotVersion = result.contains("LOCKDOWN_GETVALUE key=ProductVersion value=")
+                    status.text = if (gotModel || gotVersion) {
+                        "Базовые сведения получены · проверяю защищённую сессию"
+                    } else {
+                        "USBMux на связи · получаю базовые сведения"
+                    }
+                    deviceInfo.text =
+                        "Первичный опрос завершён. Модель и версия отображаются независимо от pairing/TLS.\n\n$result"
+                }
+            }
+
             val devicePublicKey = Regex("(?m)^LOCKDOWN_DEVICE_PUBLIC_KEY_BASE64=([A-Za-z0-9+/=]+)$")
                 .find(result)?.groupValues?.get(1)
 
@@ -1066,19 +1084,13 @@ class MainActivity : Activity() {
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
 
-                    // Show model/name/iOS version immediately, before the
-                    // authenticated StartSession and TLS work can take time.
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                            renderDeviceSummary(result)
-                            status.text = "Базовые сведения получены · открываю защищённую Lockdown-сессию"
-                            deviceInfo.text = "Модель и версия iOS показаны выше. Теперь проверяю сохранённое доверие и защищённый канал. Если этот этап завершится ошибкой, базовые сведения останутся на экране.\n\n$result"
+                            status.text = "Открываю защищённую Lockdown-сессию"
+                            deviceInfo.text = "Базовые сведения уже сохранены на экране. Теперь проверяю PairRecord, StartSession и TLS.\n\n$result"
                         }
                     }
 
-                    // Stage 2: reopen usbmux only after the record is built from
-                    // this phone's public key. The VERSION reader skips pre-version
-                    // MUX_PROTO_CONTROL notifications before accepting VERSION.
                     val pairingResult = runNativeUsbMuxProbe(
                         device,
                         prepared.pairRecordXml,
@@ -1090,16 +1102,6 @@ class MainActivity : Activity() {
                 }
             } else {
                 result += "\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
-                // Preserve whatever basic, unpaired information is still
-                // available when DevicePublicKey cannot be read.
-                try {
-                    result += "\nBASIC_INFORMATION_FALLBACK_BEGIN\n" +
-                        runNativeUsbMuxProbe(device) +
-                        "\nBASIC_INFORMATION_FALLBACK_END"
-                } catch (e: Exception) {
-                    result += "\nBASIC_INFORMATION_FALLBACK_FAILED " +
-                        e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
-                }
             }
             runOnUiThread {
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
