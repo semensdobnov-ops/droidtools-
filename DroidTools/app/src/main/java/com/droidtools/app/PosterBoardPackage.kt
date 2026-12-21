@@ -32,7 +32,12 @@ data class PosterBoardPackageInfo(
                 name.split('/').none { it == ".." || it == "." }) {
                 "Архив содержит небезопасный путь: $rawName"
             }
-            return name.removeSuffix("/")
+            val segments = name.split('/').filter { it.isNotEmpty() }
+            require(segments.isNotEmpty() && segments.none { it == ".." || it == "." } &&
+                segments.none { segment -> segment.any { it.code < 0x20 || it == ':' } }) {
+                "Архив содержит недопустимое имя элемента: $rawName"
+            }
+            return segments.joinToString("/")
         }
 
         fun inspect(input: InputStream, fileName: String): PosterBoardPackageInfo {
