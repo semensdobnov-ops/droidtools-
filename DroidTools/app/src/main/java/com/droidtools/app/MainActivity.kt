@@ -47,6 +47,9 @@ class MainActivity : Activity() {
     private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
+    // Prevent lifecycle/broadcast/manual scan events from queuing duplicate probes.
+    // Accessed only from the Android main thread.
+    private var infoProbeInProgress = false
     private var darkTheme = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
@@ -1461,6 +1464,11 @@ class MainActivity : Activity() {
             scanUsb()
             return
         }
+        if (infoProbeInProgress) {
+            status.text = "Проверка USB/Lockdown уже выполняется…"
+            return
+        }
+        infoProbeInProgress = true
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
         deviceTitle.text = "Устройство Apple обнаружено"
@@ -1509,6 +1517,9 @@ class MainActivity : Activity() {
             // pass returns. This display must not wait for certificate creation,
             // Pair, StartSession, or TLS.
             runOnUiThread {
+                // Release the guard even if the user unplugged the device while
+                // the worker was running, so a later connection can be scanned.
+                infoProbeInProgress = false
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     safeRenderDeviceSummary(result)
                     val gotModel = result.contains("LOCKDOWN_GETVALUE key=ProductType value=")
