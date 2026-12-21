@@ -684,6 +684,17 @@ class MainActivity : Activity() {
         val bookBlockedByBuild = compareOsVersions(version, "18.7.5") >= 0 &&
             compareOsVersions(version, "19.0") < 0
         val featureFlagsBlocked = compareOsVersions(version, "26.2") >= 0
+        val nuggetIos27Unsupported = compareOsVersions(version, "27.0") >= 0
+        val mobileGestaltBlockedOn18 = bookBlockedByBuild
+
+        if (nuggetIos27Unsupported) {
+            return platform + " " + version +
+                "\n\nNugget: эта версия системы не поддерживается официальным проектом. Не запускай restore и не применяй модификации — существует риск потери данных." +
+                "\n\nSparseRestore: недоступен для этой версии." +
+                "\nBookRestore: недоступен для этой версии." +
+                "\nMobileGestalt / AI Enabler: недоступны." +
+                "\n\nВсе операции изменения системы заблокированы."
+        }
 
         return buildString {
             append(platform).append(' ').append(version).append(" · ")
@@ -701,8 +712,12 @@ class MainActivity : Activity() {
                 }
             )
             append("\n\nMobileGestalt / AI Enabler: ").append(
-                if (featureFlagsBlocked) "известно ограничение для версий 26.2 и новее; модуль отключён."
-                else "совместимость конкретного метода не подтверждена; модуль пока только информационный."
+                when {
+                    featureFlagsBlocked -> "не поддерживается на версиях 26.2 и новее; модуль отключён."
+                    mobileGestaltBlockedOn18 -> "методы BookRestore / MobileGestalt пропатчены в iOS 18.7.5 и новее; модуль отключён."
+                    bookInRange -> "общий диапазон BookRestore 18.2–26.1, но для конкретной сборки всё равно нужна отдельная проверка."
+                    else -> "совместимость конкретного метода не подтверждена; модуль пока только информационный."
+                }
             )
             append("\n\nНи одна операция изменения системы не запускается автоматически. Эти диапазоны используются как предварительный фильтр, а не как гарантия успешной модификации.")
         }
