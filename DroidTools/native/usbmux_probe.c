@@ -214,8 +214,12 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             continue;
         }
 
+        /* The host-to-device USBMux v2 TCP magic is 0xfeedface,
+         * while observed device-to-host TCP frames use 0xfaceface.
+         * Validate direction-specific magic on receive; rejecting the
+         * device's 0xfaceface frame prevents Lockdown TCP from starting. */
         if (declared < 16 || declared > (uint32_t)capacity ||
-            magic != 0xfeedface) {
+            (magic != 0xfaceface && magic != 0xfeedface)) {
             fprintf(stderr,
                     "LOCKDOWN_MUX_BAD_HEADER protocol=%u magic=0x%08x declared=%u received=%d hex=",
                     protocol, magic, declared, got);
