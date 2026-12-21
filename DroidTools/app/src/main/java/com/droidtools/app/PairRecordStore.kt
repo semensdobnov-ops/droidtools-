@@ -162,11 +162,11 @@ internal object PairRecordStore {
                     .chunked(64).joinToString("\n")
                 return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
             }
-            // Lockdown's TLS client identity is the HOST certificate and
-            // matching HOST private key. RootCertificate/RootPrivateKey are
-            // the issuer CA pair, not the TLS client identity.
-            return pem("CERTIFICATE", hostCertificate) +
-                pem("PRIVATE KEY", hostPrivateKey)
+            // DroidTools uses the MbedTLS path used by libimobiledevice:
+            // RootCertificate + RootPrivateKey are configured as the TLS
+            // client identity and trust certificate for Lockdown.
+            return pem("CERTIFICATE", rootCertificate) +
+                pem("PRIVATE KEY", rootPrivateKey)
         }
 
         fun toPairRecordXml(): String {
