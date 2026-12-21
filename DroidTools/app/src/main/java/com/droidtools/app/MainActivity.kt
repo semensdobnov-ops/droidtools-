@@ -716,7 +716,7 @@ class MainActivity : Activity() {
         ioExecutor.execute {
             try {
                 val item = contentResolver.openInputStream(uri)?.use { stream ->
-                    PocketPosterLibrary.import(this, stream, displayName)
+                    PocketPosterLibrary.importPackage(this, stream, displayName)
                 } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
                 runOnUiThread {
                     val warning = if (item.containsDatabase) {
