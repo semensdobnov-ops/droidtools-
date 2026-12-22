@@ -30,7 +30,7 @@ class MobileBackup2RestoreSessionTest {
         )
         if (error != null) values["Error"] = error
         return ApplePropertyListCodec.parseDictionary(
-            ApplePropertyListCodec.encodeDictionary(values)
+            ApplePropertyListCodec.encodeDictionary(values, ApplePropertyListCodec.Format.BINARY)
         )
     }
 
