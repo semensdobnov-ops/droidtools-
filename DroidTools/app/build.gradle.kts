@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("assembleRelease", ignoreCase = true) ||
+        it.contains("bundleRelease", ignoreCase = true)
+}
+
 android {
     namespace = "com.droidtools.app"
     compileSdk = 35
@@ -20,21 +25,25 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val storePath = System.getenv("DROIDTOOLS_KEYSTORE_FILE")
-                ?: error("DROIDTOOLS_KEYSTORE_FILE is not configured")
-            storeFile = file(storePath)
-            storePassword = System.getenv("DROIDTOOLS_STORE_PASSWORD")
-                ?: error("DROIDTOOLS_STORE_PASSWORD is not configured")
-            keyAlias = System.getenv("DROIDTOOLS_KEY_ALIAS") ?: "droidtools"
-            keyPassword = System.getenv("DROIDTOOLS_KEY_PASSWORD")
-                ?: error("DROIDTOOLS_KEY_PASSWORD is not configured")
+        if (isReleaseBuildRequested) {
+            create("release") {
+                val storePath = System.getenv("DROIDTOOLS_KEYSTORE_FILE")
+                    ?: error("DROIDTOOLS_KEYSTORE_FILE is not configured for a release build")
+                storeFile = file(storePath)
+                storePassword = System.getenv("DROIDTOOLS_STORE_PASSWORD")
+                    ?: error("DROIDTOOLS_STORE_PASSWORD is not configured for a release build")
+                keyAlias = System.getenv("DROIDTOOLS_KEY_ALIAS") ?: "droidtools"
+                keyPassword = System.getenv("DROIDTOOLS_KEY_PASSWORD")
+                    ?: error("DROIDTOOLS_KEY_PASSWORD is not configured for a release build")
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            if (isReleaseBuildRequested) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
         }
     }
