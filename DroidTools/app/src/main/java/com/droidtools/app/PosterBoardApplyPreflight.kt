@@ -40,8 +40,8 @@ internal object PosterBoardApplyPreflight {
 
     /**
      * Inventories app-private extracted files. "readyForMapping" means only
-     * that the package is structurally understood; it does NOT mean that the
-     * device restore operation is supported or safe to execute.
+     * that every file has a recognized structural role; it does NOT mean
+     * that the device restore operation is supported or safe to execute.
      */
     fun inspect(item: PocketPosterLibrary.Item): Result {
         val blockers = mutableListOf<String>()
@@ -130,8 +130,9 @@ internal object PosterBoardApplyPreflight {
         if (containsDatabase) {
             blockers += "Пакет содержит базу PosterBoard. Автоматическая замена базы отключена, чтобы не перезаписывать данные устройства."
         }
-        if (entries.any { it.kind == Kind.OTHER }) {
-            notes += "${entries.count { it.kind == Kind.OTHER }} файл(ов) пока не сопоставлены с подтверждённым путём контейнера PosterBoard."
+        val unmappedCount = entries.count { it.kind == Kind.OTHER }
+        if (unmappedCount > 0) {
+            blockers += "$unmappedCount файл(ов) не сопоставлены с подтверждённым путём PosterBoard. До проверки назначения пакет нельзя считать готовым к следующему этапу."
         }
         if (hasContainer) {
             notes += "Найден container. Его точное назначение и путь назначения нужно подтвердить по формату пакета Nugget."
