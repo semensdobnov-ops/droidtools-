@@ -1004,6 +1004,7 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Пакет PosterBoard")
                     .setMessage(details)
+                    .setPositiveButton("Посмотреть файлы") { _, _ -> showPocketPosterContents(item) }
                     .setNegativeButton("Закрыть", null)
                     .setNeutralButton("Удалить") { _, _ ->
                         if (PocketPosterLibrary.remove(item)) {
@@ -1015,6 +1016,49 @@ class MainActivity : Activity() {
                     .show()
             }
             .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    /** Read-only preview of the already extracted local .tendies payload. */
+    private fun showPocketPosterContents(item: PocketPosterLibrary.Item) {
+        val root = File(item.directory, "content")
+        if (!root.isDirectory) {
+            AlertDialog.Builder(this)
+                .setTitle("Содержимое пакета")
+                .setMessage("Локальная папка содержимого не найдена. Пакет нужно импортировать заново.")
+                .setPositiveButton("ОК", null)
+                .show()
+            return
+        }
+        val files = root.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(root).invariantSeparatorsPath to it.length() }
+            .sortedBy { it.first.lowercase() }
+            .toList()
+        val descriptors = files.map { it.first }
+            .filter { it.contains("/descriptor/", true) || it.startsWith("descriptor/", true) ||
+                it.contains("/descriptors/", true) || it.startsWith("descriptors/", true) }
+        val databaseFiles = files.filter { it.first.substringAfterLast('/').equals(
+            "PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3", true
+        ) }
+        val preview = buildString {
+            append("Файлов в пакете: ").append(files.size)
+            append("\\nДескрипторных файлов: ").append(descriptors.size)
+            append("\\nБаза PosterBoard в архиве: ").append(if (databaseFiles.isEmpty()) "нет" else "есть")
+            append("\\n\\nПЕРВЫЕ ФАЙЛЫ")
+            files.take(100).forEach { (name, size) ->
+                append("\\n• ").append(name).append(" · ").append(size).append(" Б")
+            }
+            if (files.size > 100) append("\\n… и ещё ").append(files.size - 100).append(" файлов")
+            if (databaseFiles.isNotEmpty()) {
+                append("\\n\\nВНИМАНИЕ: архив содержит базу PosterBoard. Автоматически заменять её нельзя.")
+            }
+            append("\\n\\nЭто только просмотр локального пакета. iPhone не изменялся.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Файлы · " + item.fileName)
+            .setMessage(preview)
+            .setPositiveButton("Готово", null)
             .show()
     }
 
