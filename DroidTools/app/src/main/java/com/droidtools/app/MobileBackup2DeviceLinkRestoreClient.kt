@@ -197,7 +197,7 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                 "DLMessageMoveItems" -> {
                     val moves = dictionaryAt(message, 1)
                     for (source in moves.allKeys()) {
-                        val sourceName = stringValue(source, "move source")
+                        val sourceName = source.toString()
                         val destinationName = stringValue(
                             requireNotNull(moves.objectForKey(source)),
                             "move destination"
