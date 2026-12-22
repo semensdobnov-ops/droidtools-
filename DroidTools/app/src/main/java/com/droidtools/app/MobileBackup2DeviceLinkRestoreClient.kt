@@ -115,6 +115,7 @@ internal object MobileBackup2DeviceLinkRestoreClient {
         var fileErrors = 0
         var bytesSent = 0L
         var messagesRead = 0
+        val directories = linkedSetOf<String>()
 
         while (true) {
             require(messagesRead < maxMessages) {
@@ -133,6 +134,9 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                         require(isSafeBundleName(fileName)) {
                             "Device requested an unsafe backup entry name."
                         }
+                        // DeviceLink sends the requested name before either file data or
+                        // a CODE_ERROR_LOCAL record, including for files that are missing.
+                        channel.sendRawData(MobileBackup2FileTransferProtocol.encodePath(fileName))
                         val contents = files[fileName]
                         if (contents == null) {
                             val description = "No such file in prepared PosterBoard backup: $fileName"
@@ -145,7 +149,6 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                             continue
                         }
 
-                        channel.sendRawData(MobileBackup2FileTransferProtocol.encodePath(fileName))
                         var offset = 0
                         while (offset < contents.size) {
                             val length = minOf(CHUNK_BYTES, contents.size - offset)
@@ -170,17 +173,9 @@ internal object MobileBackup2DeviceLinkRestoreClient {
 
                 "DLContentsOfDirectory" -> {
                     val requestedPath = stringAt(message, 1)
-                    val listing = linkedMapOf<String, Any>()
-                    if (requestedPath.isEmpty() || requestedPath == "." || requestedPath == "/") {
-                        val modificationDate = Date()
-                        for ((name, contents) in files) {
-                            listing[name] = mapOf(
-                                "DLFileType" to "DLFileTypeRegular",
-                                "DLFileSize" to contents.size.toLong(),
-                                "DLFileModificationDate" to modificationDate
-                            )
-                        }
-                    }
+                    val normalized = normalizeDirectory(requestedPath)
+                    require(normalized != null) { "Device requested an unsafe directory listing path." }
+                    val listing = buildDirectoryListing(files, directories, normalized, Date())
                     sendStatusResponse(channel, 0L, EMPTY_STATUS_TEXT, listing)
                 }
 
@@ -193,6 +188,7 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                     require(isSafeRelativeDirectory(path)) {
                         "Device requested an unsafe backup directory."
                     }
+                    addDirectoryAndParents(directories, path)
                     sendStatusResponse(channel, 0L, EMPTY_STATUS_TEXT, emptyMap<String, Any>())
                 }
 
@@ -204,11 +200,10 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                             requireNotNull(moves.objectForKey(source)),
                             "move destination"
                         )
-                        require(isSafeBundleName(sourceName) && isSafeBundleName(destinationName)) {
+                        require(isSafeRelativePath(sourceName) && isSafeRelativePath(destinationName)) {
                             "Device requested an unsafe backup move."
                         }
-                        val contents = files.remove(sourceName)
-                        if (contents != null) files[destinationName] = contents
+                        moveEntry(files, directories, sourceName, destinationName)
                     }
                     sendStatusResponse(channel, 0L, EMPTY_STATUS_TEXT, emptyMap<String, Any>())
                 }
@@ -217,10 +212,10 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                     val paths = arrayAt(message, 1)
                     for (index in 0 until paths.count()) {
                         val name = stringValue(paths.objectAtIndex(index), "remove path")
-                        require(isSafeBundleName(name)) {
+                        require(isSafeRelativePath(name)) {
                             "Device requested an unsafe backup removal."
                         }
-                        files.remove(name)
+                        removeEntry(files, directories, name)
                     }
                     sendStatusResponse(channel, 0L, EMPTY_STATUS_TEXT, emptyMap<String, Any>())
                 }
@@ -228,11 +223,11 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                 "DLMessageCopyItem" -> {
                     val sourceName = stringAt(message, 1)
                     val destinationName = stringAt(message, 2)
-                    require(isSafeBundleName(sourceName) && isSafeBundleName(destinationName)) {
+                    require(isSafeRelativePath(sourceName) && isSafeRelativePath(destinationName)) {
                         "Device requested an unsafe backup copy."
                     }
-                    val contents = files[sourceName]
-                    if (contents == null) {
+                    val copied = copyEntry(files, directories, sourceName, destinationName)
+                    if (!copied) {
                         sendStatusResponse(
                             channel,
                             -13L,
@@ -240,7 +235,6 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                             emptyMap<String, Any>()
                         )
                     } else {
-                        files[destinationName] = contents.copyOf()
                         sendStatusResponse(channel, 0L, EMPTY_STATUS_TEXT, emptyMap<String, Any>())
                     }
                 }
@@ -278,6 +272,117 @@ internal object MobileBackup2DeviceLinkRestoreClient {
                 )
             }
         }
+    }
+
+    private fun buildDirectoryListing(
+        files: Map<String, ByteArray>,
+        directories: Set<String>,
+        requestedDirectory: String,
+        modificationDate: Date
+    ): Map<String, Any> {
+        val listing = linkedMapOf<String, Any>()
+        val prefix = if (requestedDirectory.isEmpty()) "" else "$requestedDirectory/"
+        for ((path, contents) in files) {
+            if (!path.startsWith(prefix)) continue
+            val remainder = path.removePrefix(prefix)
+            if (remainder.isEmpty()) continue
+            val child = remainder.substringBefore('/')
+            if (child.isEmpty()) continue
+            if (remainder.contains('/')) {
+                listing[child] = mapOf(
+                    "DLFileType" to "DLFileTypeDirectory",
+                    "DLFileSize" to 0L,
+                    "DLFileModificationDate" to modificationDate
+                )
+            } else {
+                listing[child] = mapOf(
+                    "DLFileType" to "DLFileTypeRegular",
+                    "DLFileSize" to contents.size.toLong(),
+                    "DLFileModificationDate" to modificationDate
+                )
+            }
+        }
+        for (directory in directories) {
+            if (directory.isEmpty() || !directory.startsWith(prefix)) continue
+            val remainder = directory.removePrefix(prefix)
+            if (remainder.isEmpty()) continue
+            val child = remainder.substringBefore('/')
+            if (child.isNotEmpty()) {
+                listing[child] = mapOf(
+                    "DLFileType" to "DLFileTypeDirectory",
+                    "DLFileSize" to 0L,
+                    "DLFileModificationDate" to modificationDate
+                )
+            }
+        }
+        return listing
+    }
+
+    private fun normalizeDirectory(value: String): String? {
+        if (value.isEmpty() || value == "." || value == "/") return ""
+        val normalized = value.removePrefix("/")
+        return normalized.takeIf { isSafeRelativePath(it) }
+    }
+
+    private fun addDirectoryAndParents(directories: MutableSet<String>, value: String) {
+        val normalized = normalizeDirectory(value) ?: return
+        if (normalized.isEmpty()) return
+        val parts = normalized.split('/')
+        for (index in 1..parts.size) {
+            directories += parts.take(index).joinToString("/")
+        }
+    }
+
+    private fun moveEntry(
+        files: MutableMap<String, ByteArray>,
+        directories: MutableSet<String>,
+        source: String,
+        destination: String
+    ) {
+        val fileMoves = files.filterKeys { it == source || it.startsWith("$source/") }
+        val directoryMoves = directories.filter { it == source || it.startsWith("$source/") }
+        if (fileMoves.isEmpty() && directoryMoves.isEmpty()) return
+        for (name in fileMoves.keys) files.remove(name)
+        for (name in directoryMoves) directories.remove(name)
+        for ((oldName, contents) in fileMoves) {
+            val suffix = oldName.removePrefix(source)
+            files[destination + suffix] = contents
+        }
+        for (oldName in directoryMoves) {
+            val suffix = oldName.removePrefix(source)
+            directories += destination + suffix
+        }
+        addDirectoryAndParents(directories, destination)
+    }
+
+    private fun removeEntry(
+        files: MutableMap<String, ByteArray>,
+        directories: MutableSet<String>,
+        path: String
+    ) {
+        files.keys.filter { it == path || it.startsWith("$path/") }.forEach { files.remove(it) }
+        directories.filter { it == path || it.startsWith("$path/") }.forEach { directories.remove(it) }
+    }
+
+    private fun copyEntry(
+        files: MutableMap<String, ByteArray>,
+        directories: MutableSet<String>,
+        source: String,
+        destination: String
+    ): Boolean {
+        val fileCopies = files.filterKeys { it == source || it.startsWith("$source/") }
+        val directoryCopies = directories.filter { it == source || it.startsWith("$source/") }
+        if (fileCopies.isEmpty() && directoryCopies.isEmpty()) return false
+        for ((oldName, contents) in fileCopies) {
+            val suffix = oldName.removePrefix(source)
+            files[destination + suffix] = contents.copyOf()
+        }
+        for (oldName in directoryCopies) {
+            val suffix = oldName.removePrefix(source)
+            directories += destination + suffix
+        }
+        addDirectoryAndParents(directories, destination)
+        return true
     }
 
     private fun sendStatusResponse(
@@ -350,8 +455,14 @@ internal object MobileBackup2DeviceLinkRestoreClient {
     }
 
     private fun isSafeBundleName(value: String): Boolean =
-        value.isNotBlank() && value != "." && value != ".." &&
-            '/' !in value && '\\' !in value && '\u0000' !in value
+        isSafeRelativePath(value) && '/' !in value
+
+    private fun isSafeRelativePath(value: String): Boolean {
+        if (value.isBlank() || value.startsWith('/') || value.startsWith('\\\\') ||
+            '\\\\' in value || '\\u0000' in value
+        ) return false
+        return value.split('/').all { it.isNotBlank() && it != "." && it != ".." }
+    }
 
     private fun isSafeRelativeDirectory(value: String): Boolean {
         if (value.isBlank() || value == "." || value == "/") return true

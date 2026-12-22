@@ -109,6 +109,65 @@ class MobileBackup2DeviceLinkRestoreClientTest {
     }
 
     @Test
+    fun sendsRequestedFilePathBeforeLocalErrorWhenPayloadIsMissing() {
+        val backup = bundle()
+        val missing = "0000000000000000000000000000000000000000"
+        val output = ByteArrayOutputStream()
+        val channel = DeviceLinkChannel.fromStreams(
+            ByteArrayInputStream(deviceInput(listOf(missing))),
+            output,
+            Closeable {}
+        )
+        val result = MobileBackup2DeviceLinkRestoreClient.restore(
+            channel, service, false, "device", ".", backup, 10_000_000L
+        )
+        assertEquals(MobileBackup2DeviceLinkRestoreClient.Outcome.TRANSFER_ERRORS, result.outcome)
+        assertEquals(1, result.fileErrors)
+        val wire = output.toByteArray()
+        val input = ByteArrayInputStream(wire)
+        DeviceLinkFraming.readFrame(input) // VersionExchange reply
+        DeviceLinkFraming.readFrame(input) // Hello
+        DeviceLinkFraming.readFrame(input) // Restore
+        val remaining = input.readBytes()
+        val pathPrefix = MobileBackup2FileTransferProtocol.encodePath(missing)
+        assertTrue(remaining.indexOfSubsequence(pathPrefix) >= 0)
+        val pathPosition = remaining.indexOfSubsequence(pathPrefix)
+        val errorPosition = remaining.indexOfSubsequence(byteArrayOf(0, 0, 0, 1, 0x06))
+        assertTrue(errorPosition > pathPosition)
+    }
+
+    @Test
+    fun listsOnlyDirectChildrenAndTracksCreatedDirectories() {
+        val backup = bundle()
+        val input = ByteArrayOutputStream()
+        frame(input, listOf("DLMessageVersionExchange", 400, 0))
+        frame(input, listOf("DLMessageDeviceReady"))
+        frame(input, listOf(
+            "DLMessageProcessMessage",
+            mapOf("MessageName" to "Response", "ErrorCode" to 0, "ProtocolVersion" to 2.1)
+        ))
+        frame(input, listOf("DLMessageCreateDirectory", "custom-folder"))
+        frame(input, listOf("DLContentsOfDirectory", "."))
+        frame(input, listOf("DLContentsOfDirectory", "custom-folder"))
+        frame(input, listOf("DLMessageProcessMessage", mapOf("ErrorCode" to 0, "ErrorDescription" to "")))
+        val output = ByteArrayOutputStream()
+        val channel = DeviceLinkChannel.fromStreams(ByteArrayInputStream(input.toByteArray()), output, Closeable {})
+        MobileBackup2DeviceLinkRestoreClient.restore(channel, service, false, "device", ".", backup, 1_000_000L)
+
+        val wire = ByteArrayInputStream(output.toByteArray())
+        DeviceLinkFraming.readFrame(wire)
+        DeviceLinkFraming.readFrame(wire)
+        DeviceLinkFraming.readFrame(wire)
+        DeviceLinkFraming.readFrame(wire) // create directory status
+        val rootResponse = ApplePropertyListCodec.parseObject(DeviceLinkFraming.readFrame(wire)) as com.dd.plist.NSArray
+        val rootContents = rootResponse.objectAtIndex(3) as NSDictionary
+        assertTrue(rootContents.objectForKey("custom-folder") != null)
+        val nestedResponse = ApplePropertyListCodec.parseObject(DeviceLinkFraming.readFrame(wire)) as com.dd.plist.NSArray
+        val nestedContents = nestedResponse.objectAtIndex(3) as NSDictionary
+        assertTrue(nestedContents.isEmpty())
+    }
+
+    @Test
     fun marksDeviceRejectedRestoreAsFailure() {
         val backup = bundle()
         val output = ByteArrayOutputStream()
