@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Offline parser for MobileBackup2 raw file-transfer record headers.
+ * Offline parser for MobileBackup2 raw file-transfer records.
  * It only validates/decodes already-buffered bytes; it performs no I/O.
  */
 internal object MobileBackup2FileTransferRecord {
@@ -24,6 +24,11 @@ internal object MobileBackup2FileTransferRecord {
     }
 
     data class Header(val code: Code, val payloadLength: Int)
+
+    /** Complete record. A null header denotes the four-byte zero terminator. */
+    data class Record(val header: Header?, val payload: ByteArray) {
+        val isTerminator: Boolean get() = header == null
+    }
 
     /**
      * Parses BE32(record length) + one-byte code. The encoded record length
@@ -47,6 +52,27 @@ internal object MobileBackup2FileTransferRecord {
             }
         }
         return Header(code, payloadLength)
+    }
+
+    /**
+     * Decodes exactly one complete raw record or the four-byte zero terminator.
+     * Extra bytes are rejected so callers cannot accidentally desynchronize
+     * the stream by treating a concatenated buffer as a single record.
+     */
+    fun decodeRecord(bytes: ByteArray): Record {
+        if (bytes.size == TERMINATOR_BYTES && isZeroLengthTerminator(bytes)) {
+            return Record(header = null, payload = ByteArray(0))
+        }
+        require(bytes.size >= HEADER_BYTES) { "A complete record requires at least 5 bytes" }
+        val header = decodeHeader(bytes.copyOfRange(0, HEADER_BYTES))
+        val expectedSize = HEADER_BYTES + header.payloadLength
+        require(bytes.size == expectedSize) {
+            "Record size mismatch: expected $expectedSize bytes, received ${bytes.size}"
+        }
+        return Record(
+            header = header,
+            payload = bytes.copyOfRange(HEADER_BYTES, expectedSize)
+        )
     }
 
     /**
