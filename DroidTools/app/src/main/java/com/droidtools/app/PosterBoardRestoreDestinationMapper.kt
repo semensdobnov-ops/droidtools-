@@ -112,6 +112,10 @@ internal object PosterBoardRestoreDestinationMapper {
 
             val parts = entry.sourcePath.split('/')
             val containers = parts.indices.filter { parts[it].equals("container", true) }
+            if (containers.isNotEmpty() && entry.role != PosterBoardRestoreFilePlan.Role.CONTAINER) {
+                blockers += "Роль файла не совпадает с форматом container: ${entry.sourcePath}"
+                continue
+            }
             if (containers.isNotEmpty()) {
                 if (containers.size != 1) {
                     blockers += "В пути несколько папок container: ${entry.sourcePath}"
@@ -126,6 +130,10 @@ internal object PosterBoardRestoreDestinationMapper {
                 continue
             }
 
+            if (entry.role != PosterBoardRestoreFilePlan.Role.DESCRIPTOR) {
+                blockers += "Роль файла не совпадает со структурой descriptor: ${entry.sourcePath}"
+                continue
+            }
             val markerIndex = parts.indexOfFirst { it.contains("descriptor", true) }
             if (markerIndex < 0 || markerIndex + 2 >= parts.size) {
                 blockers += "Не найден полный путь descriptor/container: ${entry.sourcePath}"
