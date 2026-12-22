@@ -42,7 +42,7 @@ internal object ApplePropertyListCodec {
         val root = NSDictionary()
         values.forEach { (key, value) ->
             require(value != null) { "Null property-list value is not supported for key: " + key }
-            root.put(key, NSObject.wrap(value))
+            root.put(key, NSObject.fromJavaObject(value))
         }
 
         val output = ByteArrayOutputStream()
