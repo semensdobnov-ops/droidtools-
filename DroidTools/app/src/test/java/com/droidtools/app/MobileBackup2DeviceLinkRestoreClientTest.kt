@@ -132,8 +132,12 @@ class MobileBackup2DeviceLinkRestoreClientTest {
         val pathPrefix = MobileBackup2FileTransferProtocol.encodePath(missing)
         assertTrue(remaining.indexOfSubsequence(pathPrefix) >= 0)
         val pathPosition = remaining.indexOfSubsequence(pathPrefix)
-        val errorPosition = remaining.indexOfSubsequence(byteArrayOf(0, 0, 0, 1, 0x06))
-        assertTrue(errorPosition > pathPosition)
+        val errorOffset = pathPosition + pathPrefix.size
+        assertTrue(errorOffset + 5 <= remaining.size)
+        val recordLength = ByteBuffer.wrap(remaining, errorOffset, 4)
+            .order(ByteOrder.BIG_ENDIAN).int
+        assertTrue(recordLength > 1)
+        assertEquals(0x06, remaining[errorOffset + 4].toInt() and 0xFF)
     }
 
     @Test
@@ -160,10 +164,10 @@ class MobileBackup2DeviceLinkRestoreClientTest {
         DeviceLinkFraming.readFrame(wire)
         DeviceLinkFraming.readFrame(wire) // create directory status
         val rootResponse = ApplePropertyListCodec.parseObject(DeviceLinkFraming.readFrame(wire)) as com.dd.plist.NSArray
-        val rootContents = rootResponse.objectAtIndex(3) as NSDictionary
+        val rootContents = rootResponse.objectAtIndex(3) as com.dd.plist.NSDictionary
         assertTrue(rootContents.objectForKey("custom-folder") != null)
         val nestedResponse = ApplePropertyListCodec.parseObject(DeviceLinkFraming.readFrame(wire)) as com.dd.plist.NSArray
-        val nestedContents = nestedResponse.objectAtIndex(3) as NSDictionary
+        val nestedContents = nestedResponse.objectAtIndex(3) as com.dd.plist.NSDictionary
         assertTrue(nestedContents.isEmpty())
     }
 
