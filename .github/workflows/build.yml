@@ -102,8 +102,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation'
+        if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.36-preview.{0}', github.run_number) || 'v0.11.36' }}
