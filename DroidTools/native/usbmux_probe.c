@@ -858,32 +858,58 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
+        if (get_be16(frame + 16) != transport->lockdown_port ||
+            get_be16(frame + 18) != transport->source_port) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TRANSPORT_WRONG_TUPLE source=%u destination=%u\\n",
+                    get_be16(frame + 16), get_be16(frame + 18));
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
         if (flags & 0x04) {
-            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\n");
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\\n");
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
 
-        if (payload_length > 0 && peer_seq == *transport->recv_next) {
+        /* TCP sequence numbers cover payload bytes first and FIN afterwards.
+           Duplicate/out-of-order segments must be acknowledged without
+           advancing recv_next or feeding duplicate bytes into the TLS stream. */
+        if (payload_length > 0) {
+            if (peer_seq != *transport->recv_next) {
+                rc = send_mux_tcp(transport->handle, transport->endpoint_out,
+                                  transport->next_mux_packet_id++,
+                                  *transport->peer_mux_tx, transport->source_port,
+                                  transport->lockdown_port, *transport->send_seq,
+                                  *transport->recv_next, 0x10);
+                if (rc != 0) {
+                    print_libusb_error("acknowledge duplicate/out-of-order TLS segment", rc);
+                    return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+                }
+                continue;
+            }
             if (payload_length > sizeof(transport->pending)) {
-                fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_SEGMENT_TOO_LARGE bytes=%zu\n", payload_length);
+                fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_SEGMENT_TOO_LARGE bytes=%zu\\n", payload_length);
                 return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
             }
             memcpy(transport->pending, frame + payload_offset, payload_length);
             transport->pending_length = payload_length;
             *transport->recv_next += (uint32_t)payload_length;
-        } else if (payload_length > 0 && peer_seq > *transport->recv_next) {
-            /* Out-of-order segment: acknowledge the next byte we still need. */
-            (void)send_mux_tcp(transport->handle, transport->endpoint_out,
-                               transport->next_mux_packet_id++,
-                               *transport->peer_mux_tx, transport->source_port,
-                               transport->lockdown_port, *transport->send_seq,
-                               *transport->recv_next, 0x10);
-            continue;
         }
 
         if (flags & 0x01) {
-            *transport->recv_next += 1;
+            uint32_t fin_seq = peer_seq + (uint32_t)payload_length;
+            if (fin_seq == *transport->recv_next) {
+                *transport->recv_next += 1;
+            } else if (fin_seq > *transport->recv_next) {
+                rc = send_mux_tcp(transport->handle, transport->endpoint_out,
+                                  transport->next_mux_packet_id++,
+                                  *transport->peer_mux_tx, transport->source_port,
+                                  transport->lockdown_port, *transport->send_seq,
+                                  *transport->recv_next, 0x10);
+                if (rc != 0) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+                continue;
+            }
         }
+
         if (payload_length > 0 || (flags & 0x01)) {
             rc = send_mux_tcp(transport->handle, transport->endpoint_out,
                               transport->next_mux_packet_id++,
