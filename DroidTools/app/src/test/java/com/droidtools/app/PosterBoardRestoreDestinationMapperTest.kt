@@ -48,6 +48,7 @@ class PosterBoardRestoreDestinationMapperTest {
 
     @Test
     fun routesVideoPhotosAndMercuryToTheirPosterExtensions() {
+        var nextId = 12_345
         val result = PosterBoardRestoreDestinationMapper.map(
             plan(
                 entry("video-descriptor/a/video.mov", PosterBoardRestoreFilePlan.Role.DESCRIPTOR),
@@ -56,7 +57,7 @@ class PosterBoardRestoreDestinationMapperTest {
             ),
             "18.7.8",
             uuidFactory = uuidFactory(),
-            wallpaperIdFactory = { 12345 + (System.nanoTime() % 1000).toInt() }
+            wallpaperIdFactory = { nextId++ }
         )
         assertTrue(result.mappingComplete)
         assertEquals(3, result.files.size)
