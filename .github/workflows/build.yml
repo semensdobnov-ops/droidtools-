@@ -88,7 +88,7 @@ jobs:
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.14-Signed-APK
+          name: DroidTools-0.11.15-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -96,10 +96,10 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.14-preview.{0}', github.run_number) || 'v0.11.14' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.14 Preview {0}', github.run_number) || 'DroidTools 0.11.14' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.15-preview.{0}', github.run_number) || 'v0.11.15' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.15 Preview {0}', github.run_number) || 'DroidTools 0.11.15' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.14. Integrated 3uTools and Nugget navigation; initial Nugget compatibility gate. Live streaming of ProductType and ProductVersion from Lockdown to the UI; first identity requests prioritize model and OS version. Authenticated scans skip slow unpaired GetValue sweeps. Fixes RootCertificate KeyUsage for the MbedTLS Lockdown client-auth path and migrates previously saved PairRecords whose root certificate lacks digitalSignature. Stores encrypted PairRecords per DevicePublicKey fingerprint, preserving separate pairing identities for iPhone and iPad while keeping one HostID/SystemBUID for this app installation. Photo access preserved. Device-management commands remain unverified on physical hardware; DFU is a physical-button sequence."
+          body: "DroidTools 0.11.15. Integrated 3uTools and Nugget navigation; initial Nugget compatibility gate. Live streaming of ProductType and ProductVersion from Lockdown to the UI; first identity requests prioritize model and OS version. Authenticated scans skip slow unpaired GetValue sweeps. Fixes RootCertificate KeyUsage for the MbedTLS Lockdown client-auth path and migrates previously saved PairRecords whose root certificate lacks digitalSignature. Stores encrypted PairRecords per DevicePublicKey fingerprint, preserving separate pairing identities for iPhone and iPad while keeping one HostID/SystemBUID for this app installation. Photo access preserved. Device-management commands remain unverified on physical hardware; DFU is a physical-button sequence."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
