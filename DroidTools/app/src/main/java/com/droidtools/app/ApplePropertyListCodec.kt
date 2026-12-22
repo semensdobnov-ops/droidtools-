@@ -35,12 +35,20 @@ internal object ApplePropertyListCodec {
     }
 
     fun encodeObject(value: Any, format: Format, maxBytes: Int = DEFAULT_MAX_BYTES): ByteArray {
+        return encodeParsedObject(NSObject.fromJavaObject(value), format, maxBytes)
+    }
+
+    /** Serializes an already parsed plist object without converting its value types. */
+    fun encodeParsedObject(
+        value: NSObject,
+        format: Format,
+        maxBytes: Int = DEFAULT_MAX_BYTES
+    ): ByteArray {
         require(maxBytes > 0) { "Property-list limit must be positive" }
-        val root = NSObject.fromJavaObject(value)
         val output = ByteArrayOutputStream()
         when (format) {
-            Format.XML -> output.write(root.toXMLPropertyList().toByteArray(Charsets.UTF_8))
-            Format.BINARY -> BinaryPropertyListWriter.write(root, output)
+            Format.XML -> output.write(value.toXMLPropertyList().toByteArray(Charsets.UTF_8))
+            Format.BINARY -> BinaryPropertyListWriter.write(value, output)
         }
         val result = output.toByteArray()
         require(result.isNotEmpty()) { "Encoded property-list is empty" }
