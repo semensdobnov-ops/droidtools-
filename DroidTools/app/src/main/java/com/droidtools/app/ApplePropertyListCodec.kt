@@ -17,17 +17,37 @@ internal object ApplePropertyListCodec {
 
     enum class Format { XML, BINARY }
 
-    fun parseDictionary(data: ByteArray, maxBytes: Int = DEFAULT_MAX_BYTES): NSDictionary {
+    fun parseObject(data: ByteArray, maxBytes: Int = DEFAULT_MAX_BYTES): NSObject {
         require(maxBytes > 0) { "Property-list limit must be positive" }
         require(data.isNotEmpty()) { "Property-list data is empty" }
         require(data.size <= maxBytes) {
             "Property-list exceeds limit: " + data.size + "/" + maxBytes + " bytes"
         }
-        val parsed = PropertyListParser.parse(data)
+        return PropertyListParser.parse(data)
+    }
+
+    fun parseDictionary(data: ByteArray, maxBytes: Int = DEFAULT_MAX_BYTES): NSDictionary {
+        val parsed = parseObject(data, maxBytes)
         require(parsed is NSDictionary) {
             "Expected a property-list dictionary as the root object"
         }
         return parsed
+    }
+
+    fun encodeObject(value: Any, format: Format, maxBytes: Int = DEFAULT_MAX_BYTES): ByteArray {
+        require(maxBytes > 0) { "Property-list limit must be positive" }
+        val root = NSObject.fromJavaObject(value)
+        val output = ByteArrayOutputStream()
+        when (format) {
+            Format.XML -> output.write(root.toXMLPropertyList().toByteArray(Charsets.UTF_8))
+            Format.BINARY -> BinaryPropertyListWriter.write(root, output)
+        }
+        val result = output.toByteArray()
+        require(result.isNotEmpty()) { "Encoded property-list is empty" }
+        require(result.size <= maxBytes) {
+            "Encoded property-list exceeds limit: " + result.size + "/" + maxBytes + " bytes"
+        }
+        return result
     }
 
     fun encodeDictionary(
