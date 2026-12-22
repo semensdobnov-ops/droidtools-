@@ -1000,18 +1000,36 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=RootCertificate private_key=RootPrivateKey\n");
     const char *cert_start = strstr(credentials, "-----BEGIN CERTIFICATE-----");
     const char *cert_end = cert_start ? strstr(cert_start, "-----END CERTIFICATE-----") : NULL;
-    const char *key_start = strstr(credentials, "-----BEGIN PRIVATE KEY-----");
-    const char *key_end = key_start ? strstr(key_start, "-----END PRIVATE KEY-----") : NULL;
+
+    /* PairRecords normally carry PKCS#8 PRIVATE KEY data. Also accept the
+       PKCS#1 RSA and SEC1 EC PEM labels used by other pairing-record exporters.
+       mbedTLS parses the DER payload independent of the PEM label. */
+    const char *key_begin_marker = "-----BEGIN PRIVATE KEY-----";
+    const char *key_end_marker = "-----END PRIVATE KEY-----";
+    const char *key_start = strstr(credentials, key_begin_marker);
+    const char *key_end = key_start ? strstr(key_start, key_end_marker) : NULL;
+    if (!key_start || !key_end) {
+        key_begin_marker = "-----BEGIN RSA PRIVATE KEY-----";
+        key_end_marker = "-----END RSA PRIVATE KEY-----";
+        key_start = strstr(credentials, key_begin_marker);
+        key_end = key_start ? strstr(key_start, key_end_marker) : NULL;
+    }
+    if (!key_start || !key_end) {
+        key_begin_marker = "-----BEGIN EC PRIVATE KEY-----";
+        key_end_marker = "-----END EC PRIVATE KEY-----";
+        key_start = strstr(credentials, key_begin_marker);
+        key_end = key_start ? strstr(key_start, key_end_marker) : NULL;
+    }
     if (!cert_start || !cert_end || !key_start || !key_end) {
         memset(credentials, 0, credentials_length);
         free(credentials);
-        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_FIELDS_MISSING\n");
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_FIELDS_MISSING\\n");
         return -1;
     }
 
     size_t cert_length = (size_t)(cert_end + strlen("-----END CERTIFICATE-----") - cert_start);
     char *certificate_pem = (char *)calloc(1, cert_length + 2);
-    size_t key_length = (size_t)(key_end + strlen("-----END PRIVATE KEY-----") - key_start);
+    size_t key_length = (size_t)(key_end + strlen(key_end_marker) - key_start);
     char *private_key_pem = (char *)calloc(1, key_length + 2);
     if (!certificate_pem || !private_key_pem) {
         free(certificate_pem);
