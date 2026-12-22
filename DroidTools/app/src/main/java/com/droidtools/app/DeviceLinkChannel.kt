@@ -13,12 +13,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Lockdown StartService, and service TLS negotiation remain the caller's job.
  * No MobileBackup2 Backup/Restore command is sent by this class.
  */
+internal interface DeviceLinkMessageChannel {
+    fun sendProcessMessage(message: Map<String, *>)
+    fun receiveProcessMessage(): com.dd.plist.NSDictionary
+}
+
 internal class DeviceLinkChannel private constructor(
     private val input: InputStream,
     private val output: OutputStream,
     private val closeable: Closeable,
     private val maxPayloadBytes: Int
-) : Closeable {
+) : Closeable, DeviceLinkMessageChannel {
     private val closed = AtomicBoolean(false)
 
     companion object {
@@ -57,13 +62,13 @@ internal class DeviceLinkChannel private constructor(
     }
 
     @Synchronized
-    fun sendProcessMessage(message: Map<String, *>) {
+    override fun sendProcessMessage(message: Map<String, *>) {
         checkOpen()
         DeviceLinkProtocol.writeProcessMessage(output, message, maxPayloadBytes)
     }
 
     @Synchronized
-    fun receiveProcessMessage() : com.dd.plist.NSDictionary {
+    override fun receiveProcessMessage(): com.dd.plist.NSDictionary {
         checkOpen()
         return DeviceLinkProtocol.readProcessMessage(input, maxPayloadBytes)
     }
