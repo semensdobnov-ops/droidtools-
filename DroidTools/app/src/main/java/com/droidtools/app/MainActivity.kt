@@ -1246,14 +1246,14 @@ class MainActivity : Activity() {
         onLogLine: ((String) -> Unit)? = null
     ): NativeMobileBackup2Proxy {
         require(lastProductType == "iPhone12,8" &&
-            Regex("\\\\d+(?:\\\\.\\\\d+){1,2}").find(lastProductVersion.orEmpty())?.value == "18.7.8"
+            Regex("\\d+(?:\\.\\d+){1,2}").find(lastProductVersion.orEmpty())?.value == "18.7.8"
         ) {
             "MobileBackup2 proxy is restricted to iPhone SE 2020 running iOS 18.7.8."
         }
         require(pairRecordXml.isNotBlank()) { "PairRecord обязателен для MobileBackup2." }
         require(tlsCredentialsPem.isNotBlank()) { "TLS credentials обязательны для MobileBackup2." }
 
-        val match = Regex("/dev/bus/usb/(\\\\d+)/(\\\\d+)").find(device.deviceName)
+        val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
             ?: throw IllegalStateException("Не удалось определить USB bus/device")
         val bus = match.groupValues[1].toIntOrNull() ?: error("Некорректный USB bus")
         val address = match.groupValues[2].toIntOrNull() ?: error("Некорректный USB address")
