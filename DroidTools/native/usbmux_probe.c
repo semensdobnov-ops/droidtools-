@@ -1023,7 +1023,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     if (!cert_start || !cert_end || !key_start || !key_end) {
         memset(credentials, 0, credentials_length);
         free(credentials);
-        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_FIELDS_MISSING\\n");
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_PEM_FIELDS_MISSING\n");
         return -1;
     }
 
