@@ -34,7 +34,7 @@ class ApplePropertyListCodecTest {
 
     @Test
     fun rejectsNonDictionaryRoot() {
-        val arrayPlist = "[\"one\", \"two\"]".toByteArray(Charsets.UTF_8)
+        val arrayPlist = """<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><array><string>one</string><string>two</string></array></plist>""".toByteArray(Charsets.UTF_8)
         expectIllegalArgument { ApplePropertyListCodec.parseDictionary(arrayPlist) }
     }
 
