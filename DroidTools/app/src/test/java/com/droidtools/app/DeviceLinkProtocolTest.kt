@@ -1,0 +1,103 @@
+package com.droidtools.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+
+class DeviceLinkProtocolTest {
+    @Test
+    fun encodesAndDecodesProcessMessageEnvelope() {
+        val message = DeviceLinkProtocol.createHello(listOf(2.0, 2.1))
+        val encoded = DeviceLinkProtocol.encodeProcessMessage(message)
+        val decoded = DeviceLinkProtocol.decodeProcessMessage(encoded)
+
+        assertEquals("Hello", decoded.objectForKey("MessageName").toString())
+        assertEquals("[2.0, 2.1]", decoded.objectForKey("SupportedProtocolVersions").toString())
+    }
+
+    @Test
+    fun writesAndReadsFramedProcessMessage() {
+        val output = ByteArrayOutputStream()
+        DeviceLinkProtocol.writeProcessMessage(
+            output,
+            DeviceLinkProtocol.createHello(listOf(2.0))
+        )
+        val decoded = DeviceLinkProtocol.readProcessMessage(ByteArrayInputStream(output.toByteArray()))
+        assertEquals("Hello", decoded.objectForKey("MessageName").toString())
+    }
+
+    @Test
+    fun rejectsWrongEnvelopeCommand() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessagePing", "hello"),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument { DeviceLinkProtocol.decodeProcessMessage(payload) }
+    }
+
+    @Test
+    fun rejectsWrongEnvelopeBody() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessageProcessMessage", "not-a-dictionary"),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument { DeviceLinkProtocol.decodeProcessMessage(payload) }
+    }
+
+    @Test
+    fun createsHelloWithCallerSuppliedVersions() {
+        val hello = DeviceLinkProtocol.createHello(listOf(2.0, 2.1))
+        assertEquals("Hello", hello["MessageName"])
+        assertEquals(listOf(2.0, 2.1), hello["SupportedProtocolVersions"])
+    }
+
+    @Test
+    fun rejectsInvalidSupportedVersions() {
+        expectIllegalArgument { DeviceLinkProtocol.createHello(emptyList()) }
+        expectIllegalArgument { DeviceLinkProtocol.createHello(listOf(0.0)) }
+        expectIllegalArgument { DeviceLinkProtocol.createHello(listOf(Double.NaN)) }
+    }
+
+    @Test
+    fun parsesSuccessfulHelloResponse() {
+        val bytes = ApplePropertyListCodec.encodeDictionary(
+            mapOf("MessageName" to "Response", "ErrorCode" to 0, "ProtocolVersion" to 2.1),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        val response = ApplePropertyListCodec.parseDictionary(bytes)
+        val parsed = DeviceLinkProtocol.parseHelloResponse(response)
+        assertEquals(2.1, parsed.protocolVersion, 0.000001)
+    }
+
+    @Test
+    fun rejectsNonzeroHelloErrorCode() {
+        val bytes = ApplePropertyListCodec.encodeDictionary(
+            mapOf("MessageName" to "Response", "ErrorCode" to 1),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument {
+            DeviceLinkProtocol.parseHelloResponse(ApplePropertyListCodec.parseDictionary(bytes))
+        }
+    }
+
+    @Test
+    fun rejectsWrongHelloResponseName() {
+        val bytes = ApplePropertyListCodec.encodeDictionary(
+            mapOf("MessageName" to "Hello", "ErrorCode" to 0, "ProtocolVersion" to 2.0),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument {
+            DeviceLinkProtocol.parseHelloResponse(ApplePropertyListCodec.parseDictionary(bytes))
+        }
+    }
+
+    private fun expectIllegalArgument(block: () -> Unit) {
+        try {
+            block()
+            fail("Expected IllegalArgumentException")
+        } catch (_: IllegalArgumentException) { }
+    }
+}
