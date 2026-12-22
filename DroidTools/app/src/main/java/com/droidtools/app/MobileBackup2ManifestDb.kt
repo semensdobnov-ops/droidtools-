@@ -78,7 +78,7 @@ internal object MobileBackup2ManifestDb {
                 "File owner or group is outside MBDB range."
             }
             require(fileKeys.add(file.domain + ":" + file.path)) {
-                "Duplicate restore file path: \${'$'}{file.path}"
+                "Duplicate restore file path: ${file.path}"
             }
             totalBytes = Math.addExact(totalBytes, file.contents.size.toLong())
             require(totalBytes <= MAX_TOTAL_BYTES) {
@@ -93,7 +93,7 @@ internal object MobileBackup2ManifestDb {
 
         for (dir in parentDirectories) {
             require(!fileKeys.contains(POSTERBOARD_DOMAIN + ":" + dir)) {
-                "A restore path is both a file and a directory: \${'$'}dir"
+                "A restore path is both a file and a directory: ${dir}"
             }
         }
 
