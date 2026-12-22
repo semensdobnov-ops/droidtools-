@@ -75,6 +75,61 @@ class DeviceLinkChannelTest {
         assertThrows(IllegalStateException::class.java) { channel.receiveRawPlist() }
     }
 
+
+    @Test
+    fun sendsRawMobileBackup2BytesWithoutDeviceLinkFrameHeader() {
+        val output = ByteArrayOutputStream()
+        val channel = DeviceLinkChannel.fromStreams(
+            ByteArrayInputStream(byteArrayOf()), output, CloseProbe()
+        )
+        channel.sendRawData(byteArrayOf(9, 1, 2, 8), offset = 1, length = 2)
+        assertTrue(output.toByteArray().contentEquals(byteArrayOf(1, 2)))
+    }
+
+    @Test
+    fun receivesExactRawBytesAcrossPartialReads() {
+        val source = object : java.io.InputStream() {
+            private val bytes = byteArrayOf(4, 5, 6, 7, 8)
+            private var position = 0
+            override fun read(): Int =
+                if (position >= bytes.size) -1 else bytes[position++].toInt() and 0xff
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (position >= bytes.size) return -1
+                val count = minOf(2, length, bytes.size - position)
+                System.arraycopy(bytes, position, buffer, offset, count)
+                position += count
+                return count
+            }
+        }
+        val channel = DeviceLinkChannel.fromStreams(source, ByteArrayOutputStream(), CloseProbe())
+        assertTrue(channel.receiveRawData(5).contentEquals(byteArrayOf(4, 5, 6, 7, 8)))
+    }
+
+    @Test
+    fun rejectsInvalidRawSegmentsAndOversizedTransfers() {
+        val channel = DeviceLinkChannel.fromStreams(
+            ByteArrayInputStream(byteArrayOf(1, 2, 3)),
+            ByteArrayOutputStream(), CloseProbe(), maxPayloadBytes = 2
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            channel.sendRawData(byteArrayOf(1, 2, 3))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            channel.sendRawData(byteArrayOf(1, 2), offset = 1, length = 2)
+        }
+        assertThrows(IllegalArgumentException::class.java) { channel.receiveRawData(3) }
+        assertThrows(IllegalArgumentException::class.java) { channel.receiveRawData(0) }
+    }
+
+    @Test
+    fun reportsPrematureEofDuringRawTransfer() {
+        val channel = DeviceLinkChannel.fromStreams(
+            ByteArrayInputStream(byteArrayOf(1, 2)),
+            ByteArrayOutputStream(), CloseProbe()
+        )
+        assertThrows(java.io.EOFException::class.java) { channel.receiveRawData(3) }
+    }
+
     @Test
     fun propagatesTruncatedFrameFailure() {
         val channel = DeviceLinkChannel.fromStreams(
