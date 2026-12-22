@@ -59,8 +59,13 @@ internal object PosterBoardRestoreFilePlanVerifier {
                         continue
                     }
                     if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                        actual += rootCanonical.toPath().relativize(path)
+                        val relative = rootCanonical.toPath().relativize(path)
                             .toString().replace(File.separatorChar, '/')
+                        val segments = relative.split('/')
+                        if (segments.any {
+                                it.equals("__MACOSX", ignoreCase = true) || it.startsWith(".")
+                            }) continue
+                        actual += relative
                     }
                 }
             }
