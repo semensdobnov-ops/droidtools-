@@ -191,7 +191,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         int got = 0;
         int rc = libusb_bulk_transfer(handle, endpoint_in, buffer, capacity,
-                                      &got, timeout_ms, 2000U, 16);
+                                      &got, timeout_ms);
         if (rc != 0) {
             print_libusb_error(where, rc);
             return rc;
