@@ -20,6 +20,71 @@ internal object DeviceLinkProtocol {
     private const val RESPONSE = "Response"
 
     data class HelloResponse(val protocolVersion: Double)
+    data class DeviceLinkVersion(val major: Long, val minor: Long)
+
+
+    /**
+     * Parses the initial DLMessageVersionExchange sent by the service.
+     * Rejects a device version newer than the client's supported version,
+     * matching libimobiledevice's DeviceLink compatibility check.
+     */
+    fun parseVersionExchange(
+        data: ByteArray,
+        clientMajor: Long = 400L,
+        clientMinor: Long = 0L,
+        maxBytes: Int = DeviceLinkFraming.DEFAULT_MAX_PAYLOAD_BYTES
+    ): DeviceLinkVersion {
+        require(clientMajor >= 0L && clientMinor >= 0L) { "DeviceLink client version must not be negative" }
+        val root = ApplePropertyListCodec.parseObject(data, maxBytes)
+        require(root is NSArray && root.count() >= 3) {
+            "DLMessageVersionExchange must be an array with major and minor versions"
+        }
+        val command = root.objectAtIndex(0)
+        require(command is NSString && command.toString() == "DLMessageVersionExchange") {
+            "Expected DLMessageVersionExchange"
+        }
+        val majorNode = root.objectAtIndex(1)
+        val minorNode = root.objectAtIndex(2)
+        require(majorNode is NSNumber && minorNode is NSNumber) {
+            "DeviceLink version fields must be numeric"
+        }
+        val major = majorNode.toString().toLongOrNull()
+            ?: throw IllegalArgumentException("DeviceLink major version must be an integer")
+        val minor = minorNode.toString().toLongOrNull()
+            ?: throw IllegalArgumentException("DeviceLink minor version must be an integer")
+        require(major >= 0L && minor >= 0L) { "DeviceLink version must not be negative" }
+        require(major < clientMajor || (major == clientMajor && minor <= clientMinor)) {
+            "DeviceLink service version is newer than the supported client version"
+        }
+        return DeviceLinkVersion(major, minor)
+    }
+
+    /** Builds the DLVersionsOk reply after a compatible version exchange. */
+    fun encodeVersionExchangeReply(
+        clientMajor: Long = 400L,
+        format: ApplePropertyListCodec.Format = ApplePropertyListCodec.Format.BINARY,
+        maxBytes: Int = DeviceLinkFraming.DEFAULT_MAX_PAYLOAD_BYTES
+    ): ByteArray {
+        require(clientMajor >= 0L) { "DeviceLink client major version must not be negative" }
+        return ApplePropertyListCodec.encodeObject(
+            listOf("DLMessageVersionExchange", "DLVersionsOk", clientMajor),
+            format,
+            maxBytes
+        )
+    }
+
+    /** Confirms the DeviceReady marker that follows a successful version exchange. */
+    fun validateDeviceReady(
+        data: ByteArray,
+        maxBytes: Int = DeviceLinkFraming.DEFAULT_MAX_PAYLOAD_BYTES
+    ) {
+        val root = ApplePropertyListCodec.parseObject(data, maxBytes)
+        require(root is NSArray && root.count() >= 1) { "DeviceReady message must be a non-empty array" }
+        val command = root.objectAtIndex(0)
+        require(command is NSString && command.toString() == "DLMessageDeviceReady") {
+            "Expected DLMessageDeviceReady"
+        }
+    }
 
     /** Wraps a MobileBackup2 dictionary in the DeviceLink process-message envelope. */
     fun encodeProcessMessage(
