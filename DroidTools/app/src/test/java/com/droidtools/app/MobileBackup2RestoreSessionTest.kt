@@ -38,7 +38,7 @@ class MobileBackup2RestoreSessionTest {
     fun sendsRestoreAndRecordsAcceptedResponse() {
         val channel = FakeChannel(response(0))
         val session = MobileBackup2RestoreSession(
-            channel, "target-id", "source-id", mapOf<String, Any>(" isEncrypted " to false)
+            channel, "target-id", "source-id", mapOf<String, Any>("isEncrypted" to false)
         )
 
         val result = session.exchange()
@@ -67,7 +67,7 @@ class MobileBackup2RestoreSessionTest {
     @Test
     fun sessionCanOnlyExchangeOnce() {
         val session = MobileBackup2RestoreSession(
-            FakeChannel(response(0)), "target", "source", emptyMap()
+            FakeChannel(response(0)), "target", "source", emptyMap<String, Any>()
         )
         session.exchange()
 
@@ -82,7 +82,7 @@ class MobileBackup2RestoreSessionTest {
     @Test
     fun recordsFailureWhenSendingFails() {
         val channel = FakeChannel(response(0), IllegalStateException("send failed"))
-        val session = MobileBackup2RestoreSession(channel, "target", "source", emptyMap())
+        val session = MobileBackup2RestoreSession(channel, "target", "source", emptyMap<String, Any>())
 
         try {
             session.exchange()
@@ -97,7 +97,7 @@ class MobileBackup2RestoreSessionTest {
     @Test
     fun rejectsInvalidIdentifiersBeforeSending() {
         val channel = FakeChannel(response(0))
-        val session = MobileBackup2RestoreSession(channel, " ", "source", emptyMap())
+        val session = MobileBackup2RestoreSession(channel, " ", "source", emptyMap<String, Any>())
 
         try {
             session.exchange()
