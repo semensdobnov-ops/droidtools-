@@ -1005,6 +1005,7 @@ class MainActivity : Activity() {
                     .setTitle("Пакет PosterBoard")
                     .setMessage(details)
                     .setPositiveButton("Посмотреть файлы") { _, _ -> showPocketPosterContents(item) }
+                    .setNeutralButton("Проверить подготовку") { _, _ -> showPosterBoardPreflight(item) }
                     .setNegativeButton("Закрыть", null)
                     .setNeutralButton("Удалить") { _, _ ->
                         if (PocketPosterLibrary.remove(item)) {
@@ -1058,6 +1059,46 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Файлы · " + item.fileName)
             .setMessage(preview)
+            .setPositiveButton("Готово", null)
+            .show()
+    }
+
+    /** Read-only integrity and mapping preflight for an imported .tendies package. */
+    private fun showPosterBoardPreflight(item: PocketPosterLibrary.Item) {
+        val result = try {
+            PosterBoardApplyPreflight.inspect(item)
+        } catch (error: Exception) {
+            AlertDialog.Builder(this)
+                .setTitle("Проверка подготовки")
+                .setMessage("Не удалось проверить пакет: ${error.message ?: "неизвестная ошибка"}")
+                .setPositiveButton("ОК", null)
+                .show()
+            return
+        }
+        val report = buildString {
+            append("Пакет: ").append(item.fileName)
+            append("\\nФайлов проверено: ").append(result.fileCount)
+            append("\\nОбщий размер: ").append(result.totalBytes).append(" байт")
+            append("\\nSHA-256: вычислен для каждого распознанного файла")
+            append("\\nДескрипторов: ").append(result.descriptorIds.size)
+            append("\\nContainer: ").append(if (result.hasContainer) "найден" else "не найден")
+            append("\\nБаза PosterBoard: ").append(if (result.containsDatabase) "найдена — заблокирована" else "не найдена")
+            append("\\n\\n")
+            if (result.blockers.isEmpty()) {
+                append("Структурная проверка пройдена. Это ещё не означает, что пакет совместим с iOS или готов к отправке на устройство.")
+            } else {
+                append("ПОДГОТОВКА ЗАБЛОКИРОВАНА")
+                result.blockers.forEach { append("\\n• ").append(it) }
+            }
+            if (result.notes.isNotEmpty()) {
+                append("\\n\\nПРИМЕЧАНИЯ")
+                result.notes.forEach { append("\\n• ").append(it) }
+            }
+            append("\\n\\niPhone не подключался и не изменялся.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Проверка подготовки")
+            .setMessage(report)
             .setPositiveButton("Готово", null)
             .show()
     }
