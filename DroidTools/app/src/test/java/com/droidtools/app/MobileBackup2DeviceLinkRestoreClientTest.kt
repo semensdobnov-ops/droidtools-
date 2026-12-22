@@ -79,7 +79,7 @@ class MobileBackup2DeviceLinkRestoreClientTest {
             service = service,
             serviceTlsEstablished = false,
             targetIdentifier = "device-udid",
-            sourceIdentifier = "device-udid",
+            sourceIdentifier = ".",
             bundle = backup,
             hostAvailableBytes = 10_000_000L
         )
@@ -119,11 +119,25 @@ class MobileBackup2DeviceLinkRestoreClientTest {
         )
 
         val result = MobileBackup2DeviceLinkRestoreClient.restore(
-            channel, service, false, "device", "device", backup, 10_000_000L
+            channel, service, false, "device", ".", backup, 10_000_000L
         )
 
         assertEquals(MobileBackup2DeviceLinkRestoreClient.Outcome.DEVICE_REJECTED, result.outcome)
         assertEquals(205L, result.operation.errorCode)
+    }
+
+    @Test
+    fun rejectsDeviceUdidAsSparseBackupSourceIdentifier() {
+        val backup = bundle()
+        val input = ByteArrayInputStream(byteArrayOf())
+        val channel = DeviceLinkChannel.fromStreams(input, ByteArrayOutputStream(), Closeable {})
+        try {
+            MobileBackup2DeviceLinkRestoreClient.restore(
+                channel, service, false, "device-udid", "device-udid", backup, 10_000L
+            )
+            throw AssertionError("Expected sparse source identifier guard")
+        } catch (_: IllegalArgumentException) {
+        }
     }
 
     @Test
