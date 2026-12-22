@@ -7,6 +7,8 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <limits.h>
+#include <errno.h>
+#include <poll.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/pk.h>
@@ -183,11 +185,13 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
 static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in,
                                unsigned char *buffer, int capacity,
                                int *transferred, uint16_t *peer_mux_tx,
-                               const char *where) {
-    for (int attempt = 0; attempt < 16; ++attempt) {
+                               const char *where, unsigned int timeout_ms,
+                               int max_attempts) {
+    if (max_attempts <= 0) return LIBUSB_ERROR_INVALID_PARAM;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
         int got = 0;
         int rc = libusb_bulk_transfer(handle, endpoint_in, buffer, capacity,
-                                      &got, 2000);
+                                      &got, timeout_ms, 2000U, 16);
         if (rc != 0) {
             print_libusb_error(where, rc);
             return rc;
@@ -238,7 +242,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         while ((uint32_t)got < declared) {
             int more = 0;
             rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
-                                      (int)declared - got, &more, 2000);
+                                      (int)declared - got, &more, timeout_ms);
             if (rc != 0 || more <= 0) {
                 fprintf(stderr, "LOCKDOWN_TCP_FRAME_INCOMPLETE declared=%u received=%d\n", declared, got);
                 return rc != 0 ? rc : LIBUSB_ERROR_IO;
@@ -276,7 +280,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         *transferred = got;
         return 0;
     }
-    fprintf(stderr, "LOCKDOWN_MUX_NO_TCP_FRAME after=16 packets\n");
+    fprintf(stderr, "LOCKDOWN_MUX_NO_TCP_FRAME after=%d packets\n", max_attempts);
     return LIBUSB_ERROR_TIMEOUT;
 }
 
@@ -332,7 +336,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, peer_mux_tx,
-                                  "read Lockdown GetValue response");
+                                  "read Lockdown GetValue response", 2000U, 16);
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -498,7 +502,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, peer_mux_tx,
-                                  "read Lockdown plist response");
+                                  "read Lockdown plist response", 2000U, 16);
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -748,6 +752,7 @@ struct lockdown_tls_transport {
     unsigned char pending[RX_CAPACITY];
     size_t pending_length;
     size_t pending_offset;
+    int nonblocking_reads;
 };
 
 struct lockdown_tls_session {
@@ -828,15 +833,16 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
     }
 
     unsigned char frame[RX_CAPACITY];
-    for (int attempt = 0; attempt < 48; ++attempt) {
+    int max_attempts = transport->nonblocking_reads ? 1 : 48;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
         int transferred = 0;
-        int rc = read_mux_tcp_packet(
-            transport->handle, transport->endpoint_in, frame,
+        int rc = read_mux_tcp_packet(transport->handle, transport->endpoint_in, frame,
             (int)sizeof(frame), &transferred, transport->peer_mux_tx,
-            "read Lockdown TLS TCP payload"
-        );
+            "read Lockdown TLS TCP payload", 50U, 1);
         if (rc != 0) {
-            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_READ_FAILED rc=%d\n", rc);
+            if (transport->nonblocking_reads && rc == LIBUSB_ERROR_TIMEOUT)
+                return MBEDTLS_ERR_SSL_WANT_READ;
+            fprintf(stderr, "LOCKDOWN_TLS_TRANSPORT_READ_FAILED rc=%d\n", rc);
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
         if (transferred < 36 || get_be32(frame) != 6 ||
@@ -934,7 +940,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         }
         if (flags & 0x01) return 0;
     }
-    return MBEDTLS_ERR_SSL_TIMEOUT;
+    return transport->nonblocking_reads ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_SSL_TIMEOUT;
 }
 
 static int lockdown_mux_read_exact(struct lockdown_tls_transport *transport,
@@ -1170,6 +1176,94 @@ static int lockdown_tls_write_all(mbedtls_ssl_context *ssl,
         return rc == 0 ? MBEDTLS_ERR_SSL_INTERNAL_ERROR : rc;
     }
     return 0;
+}
+
+static int mobilebackup2_proxy_output_fd = -1;
+
+static int mobilebackup2_write_binary_output(const unsigned char *data, size_t length) {
+    if (mobilebackup2_proxy_output_fd < 0 || (!data && length))
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t written = write(mobilebackup2_proxy_output_fd, data + offset, length - offset);
+        if (written > 0) { offset += (size_t)written; continue; }
+        if (written < 0 && errno == EINTR) continue;
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+    return 0;
+}
+
+/* Binary stdin/stdout bridge over an already-established service TLS session.
+ * The bridge does not construct or send a Restore request. */
+static int mobilebackup2_proxy_stream(struct lockdown_tls_session *service_tls) {
+    if (!service_tls || mobilebackup2_proxy_output_fd < 0)
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    service_tls->transport.nonblocking_reads = 1;
+    fprintf(stderr, "MOBILEBACKUP2_PROXY_READY protocol=MobileBackup2 ssl=1\n");
+    fflush(stderr);
+    unsigned char device_bytes[16 * 1024];
+    unsigned char host_bytes[16 * 1024];
+    for (;;) {
+        int read_rc = mbedtls_ssl_read(&service_tls->ssl, device_bytes, sizeof(device_bytes));
+        if (read_rc > 0) {
+            int out_rc = mobilebackup2_write_binary_output(device_bytes, (size_t)read_rc);
+            if (out_rc != 0) return out_rc;
+        } else if (read_rc == 0 || read_rc == MBEDTLS_ERR_SSL_CONN_EOF) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_REMOTE_CLOSED\n");
+            return 0;
+        } else if (read_rc != MBEDTLS_ERR_SSL_WANT_READ &&
+                   read_rc != MBEDTLS_ERR_SSL_WANT_WRITE) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=tls_read code=%d\n", read_rc);
+            return read_rc;
+        }
+
+        struct pollfd input_fd;
+        memset(&input_fd, 0, sizeof(input_fd));
+        input_fd.fd = STDIN_FILENO;
+        input_fd.events = POLLIN | POLLHUP;
+        int poll_rc = poll(&input_fd, 1, 0);
+        if (poll_rc < 0) {
+            if (errno == EINTR) continue;
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=stdin_poll errno=%d\n", errno);
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+        if (poll_rc > 0 && (input_fd.revents & (POLLIN | POLLHUP | POLLERR))) {
+            ssize_t received = read(STDIN_FILENO, host_bytes, sizeof(host_bytes));
+            if (received == 0) {
+                fprintf(stderr, "MOBILEBACKUP2_PROXY_HOST_CLOSED\n");
+                (void)mbedtls_ssl_close_notify(&service_tls->ssl);
+                return 0;
+            }
+            if (received < 0) {
+                if (errno == EINTR || errno == EAGAIN) continue;
+                fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=stdin_read errno=%d\n", errno);
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+            }
+            size_t offset = 0;
+            while (offset < (size_t)received) {
+                int write_rc = mbedtls_ssl_write(&service_tls->ssl, host_bytes + offset,
+                                                 (size_t)received - offset);
+                if (write_rc > 0) { offset += (size_t)write_rc; continue; }
+                if (write_rc == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
+                if (write_rc == MBEDTLS_ERR_SSL_WANT_READ) {
+                    int pending_rc = mbedtls_ssl_read(&service_tls->ssl,
+                                                      device_bytes, sizeof(device_bytes));
+                    if (pending_rc > 0) {
+                        int out_rc = mobilebackup2_write_binary_output(device_bytes, (size_t)pending_rc);
+                        if (out_rc != 0) return out_rc;
+                        continue;
+                    }
+                    if (pending_rc == MBEDTLS_ERR_SSL_WANT_READ ||
+                        pending_rc == MBEDTLS_ERR_SSL_WANT_WRITE) continue;
+                    fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=tls_read_during_write code=%d\n",
+                            pending_rc);
+                    return pending_rc;
+                }
+                fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=tls_write code=%d\n", write_rc);
+                return write_rc;
+            }
+        }
+    }
 }
 
 static int lockdown_tls_read_exact(mbedtls_ssl_context *ssl,
@@ -1610,7 +1704,7 @@ static int mux_tcp_connect(libusb_device_handle *handle,
     if (rc != 0) return rc;
     *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
     rc = read_mux_tcp_packet(handle, endpoint_in, response, (int)sizeof(response),
-                             &transferred, peer_mux_tx, "read diagnostics relay TCP SYN-ACK");
+                             &transferred, peer_mux_tx, "read diagnostics relay TCP SYN-ACK", 2000U, 16);
     if (rc != 0) return rc;
     if (transferred < 36 || get_be32(response) != 6 ||
         get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -1824,6 +1918,69 @@ static int perform_lockdown_device_action(
                 "MOBILEBACKUP2_PROBE_SUCCESS restore_sent=0 device_modified=0 reboot_requested=0\n");
         free(payload);
         return 0;
+    }
+
+    if (strcmp(action, "mobilebackup2_proxy") == 0) {
+        if (!lockdown_ssl_required || !lockdown_tls) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED reason=LOCKDOWN_TLS_SESSION_REQUIRED\n");
+            return -1;
+        }
+        const char *request =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>StartService</string>"
+            "<key>Service</key><string>com.apple.mobilebackup2</string>"
+            "</dict></plist>";
+        int rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, request, response, sizeof(response));
+        *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
+        if (rc != 0) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=start_service_transport code=%d\n", rc);
+            return rc;
+        }
+        int service_port = 0;
+        if (!lockdown_response_success(response, "StartService") ||
+            lockdown_xml_integer_value(response, "Port", &service_port) != 0 ||
+            service_port <= 0 || service_port > 65535) {
+            lockdown_log_error("MOBILEBACKUP2_PROXY_START_SERVICE_REJECTED", response);
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=start_service_response\n");
+            return 1;
+        }
+        int service_ssl = lockdown_xml_boolean_value(response, "EnableServiceSSL") == 1;
+        if (!service_ssl) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED reason=SERVICE_TLS_NOT_ENABLED\n");
+            return 1;
+        }
+        fprintf(stderr, "MOBILEBACKUP2_PROXY_SERVICE_STARTED port=%d ssl=1\n", service_port);
+        const uint16_t service_source_port = 0xC353;
+        uint32_t service_send_seq = 0;
+        uint32_t service_recv_next = 0;
+        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_tx,
+                             service_source_port, (uint16_t)service_port,
+                             next_mux_packet_id, &service_send_seq, &service_recv_next);
+        if (rc != 0) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=service_tcp code=%d\n", rc);
+            return rc;
+        }
+        struct lockdown_tls_session service_tls;
+        memset(&service_tls, 0, sizeof(service_tls));
+        rc = lockdown_tls_enable(&service_tls, handle, endpoint_in, endpoint_out,
+                                 peer_mux_tx, service_source_port, (uint16_t)service_port,
+                                 &service_send_seq, &service_recv_next,
+                                 *next_mux_packet_id, tls_credentials_path);
+        if (rc != 0) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED stage=service_tls code=%d\n", rc);
+            lockdown_tls_session_free(&service_tls);
+            return rc;
+        }
+        *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+        rc = mobilebackup2_proxy_stream(&service_tls);
+        *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+        (void)mbedtls_ssl_close_notify(&service_tls.ssl);
+        lockdown_tls_session_free(&service_tls);
+        if (rc == 0)
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_CLOSED restore_sent=0 device_modified=0 reboot_requested=0\n");
+        return rc;
     }
 
     if (strcmp(action, "restart") != 0 && strcmp(action, "shutdown") != 0) {
@@ -2199,7 +2356,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     }
     rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, &peer_mux_tx,
-                                  "read Lockdown TCP SYN-ACK");
+                                  "read Lockdown TCP SYN-ACK", 2000U, 16);
     if (rc != 0) return -2;
     if (transferred < 36) {
         fprintf(stderr, "LOCKDOWN_TCP_SHORT_PACKET bytes=%d\n", transferred);
@@ -2288,7 +2445,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, &peer_mux_tx,
-                                  "read Lockdown QueryType response");
+                                  "read Lockdown QueryType response", 2000U, 16);
         if (rc != 0) return -8;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
@@ -2416,7 +2573,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
                                   (int)sizeof(response), &transferred, &peer_mux_tx,
-                                  "read Lockdown DevicePublicKey response");
+                                  "read Lockdown DevicePublicKey response", 2000U, 16);
         if (rc != 0) return -20;
         if (transferred < 36 || get_be32(response) != 6 ||
             get_be32(response + 8) != 0xfaceface) {
@@ -2716,6 +2873,20 @@ static int run_probe(uint8_t bus, uint8_t address,
                      const char *pair_record_path,
                      const char *tls_credentials_path,
                      const char *device_action) {
+    if (device_action && strcmp(device_action, "mobilebackup2_proxy") == 0) {
+        fflush(stdout);
+        mobilebackup2_proxy_output_fd = dup(STDOUT_FILENO);
+        if (mobilebackup2_proxy_output_fd < 0) {
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED reason=STDOUT_DUP_FAILED errno=%d\\n", errno);
+            return 2;
+        }
+        if (dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
+            close(mobilebackup2_proxy_output_fd);
+            mobilebackup2_proxy_output_fd = -1;
+            return 2;
+        }
+        setvbuf(stdout, NULL, _IONBF, 0);
+    }
     libusb_context *context = NULL;
     libusb_device **devices = NULL;
     libusb_device_handle *handle = NULL;
