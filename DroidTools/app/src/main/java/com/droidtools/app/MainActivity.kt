@@ -1209,6 +1209,175 @@ class MainActivity : Activity() {
         }, "DroidTools-posterboard-prepare").start()
     }
 
+    private data class NativeMobileBackup2Proxy(
+        val process: Process,
+        val channel: DeviceLinkChannel,
+        val stderrLines: MutableList<String>,
+        private val pairRecordFile: File,
+        private val tlsCredentialsFile: File,
+        private val rootDir: String
+    ) : java.io.Closeable {
+        override fun close() {
+            try { channel.close() } catch (_: Exception) {}
+            try { process.destroy() } catch (_: Exception) {}
+            try {
+                if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
+            } catch (_: Exception) {}
+            try {
+                val cleanup = ProcessBuilder(
+                    "su", "-c",
+                    "rm -f '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem'"
+                ).redirectErrorStream(true).start()
+                if (!cleanup.waitFor(3, TimeUnit.SECONDS)) cleanup.destroyForcibly()
+            } catch (_: Exception) {}
+            pairRecordFile.delete()
+            tlsCredentialsFile.delete()
+        }
+    }
+
+    /**
+     * Opens a bidirectional DeviceLink byte channel over native USBMux + TLS.
+     * Starting the proxy alone never sends a MobileBackup2 Restore request.
+     */
+    private fun startNativeMobileBackup2Proxy(
+        device: UsbDevice,
+        pairRecordXml: String,
+        tlsCredentialsPem: String,
+        onLogLine: ((String) -> Unit)? = null
+    ): NativeMobileBackup2Proxy {
+        require(lastProductType == "iPhone12,8" &&
+            Regex("\\\\d+(?:\\\\.\\\\d+){1,2}").find(lastProductVersion.orEmpty())?.value == "18.7.8"
+        ) {
+            "MobileBackup2 proxy is restricted to iPhone SE 2020 running iOS 18.7.8."
+        }
+        require(pairRecordXml.isNotBlank()) { "PairRecord обязателен для MobileBackup2." }
+        require(tlsCredentialsPem.isNotBlank()) { "TLS credentials обязательны для MobileBackup2." }
+
+        val match = Regex("/dev/bus/usb/(\\\\d+)/(\\\\d+)").find(device.deviceName)
+            ?: throw IllegalStateException("Не удалось определить USB bus/device")
+        val bus = match.groupValues[1].toIntOrNull() ?: error("Некорректный USB bus")
+        val address = match.groupValues[2].toIntOrNull() ?: error("Некорректный USB address")
+
+        val nativeDir = File(filesDir, "native/arm64-v8a")
+        if (!nativeDir.exists() && !nativeDir.mkdirs()) error("Не удалось создать каталог нативного транспорта")
+        val binary = File(nativeDir, "droidmux_probe")
+        val library = File(nativeDir, "libusb1.0.so")
+        assets.open("native/arm64-v8a/droidmux_probe").use { input ->
+            binary.outputStream().use { output -> input.copyTo(output) }
+        }
+        assets.open("native/arm64-v8a/libusb1.0.so").use { input ->
+            library.outputStream().use { output -> input.copyTo(output) }
+        }
+
+        val rootDir = "/data/local/tmp/droidtools"
+        val pairRecordFile = File(filesDir, "mobilebackup2-pair-record.xml").apply {
+            writeText(pairRecordXml, Charsets.UTF_8)
+            setReadable(false, false)
+            setReadable(true, true)
+            setWritable(false, false)
+            setWritable(true, true)
+        }
+        val tlsCredentialsFile = File(filesDir, "mobilebackup2-tls-credentials.pem").apply {
+            writeText(tlsCredentialsPem, Charsets.US_ASCII)
+            setReadable(false, false)
+            setReadable(true, true)
+            setWritable(false, false)
+            setWritable(true, true)
+        }
+        val command =
+            "mkdir -p '$rootDir' && " +
+                "cp '${binary.absolutePath}' '$rootDir/droidmux_probe' && " +
+                "cp '${library.absolutePath}' '$rootDir/libusb1.0.so' && " +
+                "cp '${pairRecordFile.absolutePath}' '$rootDir/pair-record-request.xml' && chmod 600 '$rootDir/pair-record-request.xml' && " +
+                "cp '${tlsCredentialsFile.absolutePath}' '$rootDir/lockdown-tls-credentials.pem' && chmod 600 '$rootDir/lockdown-tls-credentials.pem' && " +
+                "chmod 755 '$rootDir/droidmux_probe' && chmod 644 '$rootDir/libusb1.0.so' && " +
+                "export LD_LIBRARY_PATH='$rootDir' && exec '$rootDir/droidmux_probe' $bus $address '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem' mobilebackup2_proxy"
+        val process = try {
+            ProcessBuilder("su", "-c", command).redirectErrorStream(false).start()
+        } catch (error: Exception) {
+            pairRecordFile.delete()
+            tlsCredentialsFile.delete()
+            throw error
+        }
+
+        val stderrLines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val stderrQueue = java.util.concurrent.LinkedBlockingQueue<String>()
+        Thread({
+            try {
+                process.errorStream.bufferedReader().useLines { sequence ->
+                    sequence.forEach { line ->
+                        stderrLines.add(line)
+                        stderrQueue.offer(line)
+                        try { onLogLine?.invoke(line) } catch (_: Exception) {}
+                    }
+                }
+            } catch (error: Exception) {
+                stderrQueue.offer("MOBILEBACKUP2_PROXY_STDERR_FAILED ${error.message ?: "ошибка"}")
+            }
+        }, "DroidTools-mobilebackup2-stderr").apply {
+            isDaemon = true
+            start()
+        }
+
+        var ready = false
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
+        try {
+            while (System.nanoTime() < deadline) {
+                if (!process.isAlive) {
+                    throw IllegalStateException(
+                        "Нативный MobileBackup2 proxy завершился до готовности: " +
+                            stderrLines.joinToString("\n")
+                    )
+                }
+                val remaining = deadline - System.nanoTime()
+                val line = stderrQueue.poll(
+                    minOf(TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1L), 1000L),
+                    TimeUnit.MILLISECONDS
+                ) ?: continue
+                if (line.contains("MOBILEBACKUP2_PROXY_READY")) {
+                    ready = true
+                    break
+                }
+                if (line.contains("MOBILEBACKUP2_PROXY_FAILED")) {
+                    throw IllegalStateException(line)
+                }
+            }
+            if (!ready) throw IllegalStateException("MobileBackup2 proxy не сообщил о готовности за 45 секунд.")
+            val closeHandle = java.io.Closeable {
+                try { process.outputStream.close() } catch (_: Exception) {}
+                try { process.destroy() } catch (_: Exception) {}
+            }
+            val deviceLink = DeviceLinkChannel.fromStreams(
+                process.inputStream,
+                process.outputStream,
+                closeHandle
+            )
+            return NativeMobileBackup2Proxy(
+                process = process,
+                channel = deviceLink,
+                stderrLines = stderrLines,
+                pairRecordFile = pairRecordFile,
+                tlsCredentialsFile = tlsCredentialsFile,
+                rootDir = rootDir
+            )
+        } catch (error: Exception) {
+            process.destroy()
+            try {
+                if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+            } catch (_: Exception) {}
+            try {
+                val cleanup = ProcessBuilder(
+                    "su", "-c",
+                    "rm -f '$rootDir/pair-record-request.xml' '$rootDir/lockdown-tls-credentials.pem'"
+                ).redirectErrorStream(true).start()
+                if (!cleanup.waitFor(3, TimeUnit.SECONDS)) cleanup.destroyForcibly()
+            } catch (_: Exception) {}
+            pairRecordFile.delete()
+            tlsCredentialsFile.delete()
+            throw error
+        }
+    }
+
     private fun compareOsVersions(first: String, second: String): Int {
         val left = Regex("\\d+").findAll(first).mapNotNull { it.value.toIntOrNull() }.toList()
         val right = Regex("\\d+").findAll(second).mapNotNull { it.value.toIntOrNull() }.toList()
