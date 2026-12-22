@@ -1186,7 +1186,7 @@ class MainActivity : Activity() {
                         append("Структура PosterBoard: ").append(result.structureVersion).append('\n')
                         append("Размер пакета: ").append(result.totalBytes).append(" байт\n")
                         append("Manifest.mbdb, Manifest.plist, Status.plist и Info.plist созданы.\n\n")
-                        append("Папка приложения: ").append(destination.absolutePath).append('\n\n')
+                        append("Папка приложения: ").append(destination.absolutePath).append("\n\n")
                         append("ПАКЕТ НЕ ОТПРАВЛЯЛСЯ НА IPHONE. Команда Restore не запускалась, перезагрузки не было.")
                     }
                 }
