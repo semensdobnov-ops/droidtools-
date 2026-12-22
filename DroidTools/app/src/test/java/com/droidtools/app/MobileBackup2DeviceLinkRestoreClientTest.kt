@@ -101,6 +101,9 @@ class MobileBackup2DeviceLinkRestoreClientTest {
         val options = restore.objectForKey("Options") as com.dd.plist.NSDictionary
         assertEquals("false", options.objectForKey("RestoreShouldReboot").toString())
         assertEquals("true", options.objectForKey("RestoreDontCopyBackup").toString())
+        assertEquals("false", options.objectForKey("RestoreSystemFiles").toString())
+        assertEquals("false", options.objectForKey("RemoveItemsNotRestored").toString())
+        assertEquals("true", options.objectForKey("RestorePreserveSettings").toString())
 
         val remaining = input.readBytes()
         assertTrue(remaining.contains(7.toByte()))
