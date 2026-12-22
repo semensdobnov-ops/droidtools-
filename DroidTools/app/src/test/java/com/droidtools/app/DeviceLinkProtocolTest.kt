@@ -1,7 +1,6 @@
 package com.droidtools.app
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -15,7 +14,10 @@ class DeviceLinkProtocolTest {
         val decoded = DeviceLinkProtocol.decodeProcessMessage(encoded)
 
         assertEquals("Hello", decoded.objectForKey("MessageName").toString())
-        assertEquals("[2.0, 2.1]", decoded.objectForKey("SupportedProtocolVersions").toString())
+        val versions = decoded.objectForKey("SupportedProtocolVersions") as com.dd.plist.NSArray
+        assertEquals(2, versions.count())
+        assertEquals("2.0", versions.objectAtIndex(0).toString())
+        assertEquals("2.1", versions.objectAtIndex(1).toString())
     }
 
     @Test
