@@ -144,6 +144,30 @@ class DeviceLinkProtocolTest {
         expectIllegalArgument { DeviceLinkProtocol.validateDeviceReady(payload) }
     }
 
+    @Test
+    fun decodesFinalOperationResultFromDeviceLinkEnvelope() {
+        val payload = DeviceLinkProtocol.encodeProcessMessage(
+            mapOf(
+                "ErrorCode" to 0,
+                "ErrorDescription" to "OK",
+                "Content" to "PosterBoard package accepted"
+            )
+        )
+        val result = DeviceLinkProtocol.decodeOperationResult(payload)
+        assertEquals(0L, result.errorCode)
+        assertEquals(MobileBackup2OperationResult.Outcome.SUCCESS, result.outcome)
+        assertEquals("OK", result.errorDescription)
+        assertEquals("PosterBoard package accepted", result.content)
+    }
+
+    @Test
+    fun rejectsNonResultMessageInsideDeviceLinkEnvelope() {
+        val payload = DeviceLinkProtocol.encodeProcessMessage(
+            mapOf("MessageName" to "Status", "Content" to "not final result")
+        )
+        expectIllegalArgument { DeviceLinkProtocol.decodeOperationResult(payload) }
+    }
+
     private fun expectIllegalArgument(block: () -> Unit) {
         try {
             block()
