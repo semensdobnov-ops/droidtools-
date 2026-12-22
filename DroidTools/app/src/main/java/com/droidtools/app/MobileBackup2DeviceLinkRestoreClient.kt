@@ -54,9 +54,6 @@ internal object MobileBackup2DeviceLinkRestoreClient {
         sourceIdentifier: String,
         bundle: MobileBackup2BackupBundleBuilder.Bundle,
         hostAvailableBytes: Long,
-        restoreSystemFiles: Boolean = false,
-        preserveSettings: Boolean = true,
-        restoreOptions: Map<String, *> = emptyMap<String, Any>(),
         maxMessages: Int = DEFAULT_MAX_MESSAGES,
         onProgress: (Progress) -> Unit = {}
     ): Result {
@@ -74,15 +71,7 @@ internal object MobileBackup2DeviceLinkRestoreClient {
         require(bundle.entries.isNotEmpty()) { "MobileBackup2 backup bundle is empty." }
         require(hostAvailableBytes >= 0L) { "Available host space cannot be negative." }
         require(maxMessages > 0) { "DeviceLink message limit must be positive." }
-        require(restoreOptions.keys.none {
-            it in setOf(
-                "MessageName", "TargetIdentifier", "SourceIdentifier", "Options",
-                "RestoreShouldReboot", "RestoreSystemFiles",
-                "RemoveItemsNotRestored", "RestoreDontCopyBackup"
-            )
-        }) {
-            "Restore options cannot override protocol or safety-critical fields."
-        }
+
 
         val handshake = MobileBackup2Handshake()
         handshake.acceptStartedService(service)
@@ -100,14 +89,10 @@ internal object MobileBackup2DeviceLinkRestoreClient {
         val options = linkedMapOf<String, Any>(
             "RestoreShouldReboot" to false,
             "RestoreDontCopyBackup" to true,
-            "RestorePreserveSettings" to preserveSettings,
+            "RestorePreserveSettings" to true,
             "RestoreSystemFiles" to false,
             "RemoveItemsNotRestored" to false
         )
-        for ((key, value) in restoreOptions) {
-            require(value != null) { "Restore option $key cannot be null." }
-            options[key] = value
-        }
         channel.sendProcessMessage(
             MobileBackup2RestoreProtocol.createRestoreRequest(
                 targetIdentifier,
