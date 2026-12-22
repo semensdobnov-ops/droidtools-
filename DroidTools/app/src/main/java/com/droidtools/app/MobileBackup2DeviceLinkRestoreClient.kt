@@ -458,12 +458,11 @@ internal object MobileBackup2DeviceLinkRestoreClient {
         isSafeRelativePath(value) && '/' !in value
 
     private fun isSafeRelativePath(value: String): Boolean {
-        if (value.isBlank() || value.startsWith('/') || value.startsWith('\\\\') ||
-            '\\\\' in value || '\\u0000' in value
+        if (value.isBlank() || value.startsWith('/') || value.startsWith('\\') ||
+            '\\' in value || '\u0000' in value
         ) return false
         return value.split('/').all { it.isNotBlank() && it != "." && it != ".." }
     }
-
     private fun isSafeRelativeDirectory(value: String): Boolean {
         if (value.isBlank() || value == "." || value == "/") return true
         if (value.startsWith('/') || value.startsWith('\\') || '\\' in value || '\u0000' in value) {
