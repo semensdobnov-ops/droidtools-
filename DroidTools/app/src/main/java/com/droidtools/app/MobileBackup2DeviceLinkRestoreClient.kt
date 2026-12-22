@@ -68,7 +68,9 @@ internal object MobileBackup2DeviceLinkRestoreClient {
             "Lockdown requested service TLS, but the caller has not confirmed the TLS handshake."
         }
         require(targetIdentifier.isNotBlank()) { "Target device identifier must not be blank." }
-        require(sourceIdentifier.isNotBlank()) { "Source backup identifier must not be blank." }
+        require(sourceIdentifier == ".") {
+            "Sparse PosterBoard restore must use SourceIdentifier='.' for the temporary backup directory."
+        }
         require(bundle.entries.isNotEmpty()) { "MobileBackup2 backup bundle is empty." }
         require(hostAvailableBytes >= 0L) { "Available host space cannot be negative." }
         require(maxMessages > 0) { "DeviceLink message limit must be positive." }
