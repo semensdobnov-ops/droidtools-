@@ -58,15 +58,17 @@ data class PosterBoardPackageInfo(
                     }
                     val normalized = safeEntryName(entry.name)
                     val lower = normalized.lowercase()
+                    if (lower.split('/').any { it == "__macosx" || it.startsWith(".") }) {
+                        zip.closeEntry()
+                        continue
+                    }
                     if (lower.split('/').any { it == "container" }) hasContainer = true
                     if (lower.substringAfterLast('/') == DATABASE_NAME.lowercase()) hasDatabase = true
                     // ZIP archives often omit explicit directory entries. Count
                     // descriptor IDs from file paths as well as directory records.
                     val segments = normalized.trimEnd('/').split('/')
                     segments.forEachIndexed { index, segment ->
-                        if (segment.equals("descriptor", true) ||
-                            segment.equals("descriptors", true)
-                        ) {
+                        if (segment.contains("descriptor", ignoreCase = true)) {
                             segments.getOrNull(index + 1)
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { descriptors.add(it) }

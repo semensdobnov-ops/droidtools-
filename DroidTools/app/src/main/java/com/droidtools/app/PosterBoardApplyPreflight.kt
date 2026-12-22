@@ -55,7 +55,11 @@ internal object PosterBoardApplyPreflight {
         }
 
         val canonicalRoot = root.canonicalFile
-        val files = root.walkTopDown().filter { it.isFile }.toList()
+        val files = root.walkTopDown().filter { file ->
+            if (!file.isFile) return@filter false
+            val relative = try { file.relativeTo(root).invariantSeparatorsPath } catch (_: Exception) { return@filter false }
+            relative.split('/').none { segment -> segment == "__MACOSX" || segment.startsWith(".") }
+        }.toList()
         if (files.isEmpty()) blockers += "В пакете нет файлов."
         if (files.size > MAX_FILES) blockers += "Количество файлов превышает лимит $MAX_FILES."
 
@@ -90,7 +94,7 @@ internal object PosterBoardApplyPreflight {
             val database = segments.lastOrNull()?.equals(POSTERBOARD_DATABASE, true) == true
             val container = lowerSegments.any { it == "container" }
             val descriptorIndex = lowerSegments.indexOfFirst {
-                it == "descriptor" || it == "descriptors"
+                it.contains("descriptor")
             }
             val descriptorId = if (descriptorIndex >= 0) {
                 segments.getOrNull(descriptorIndex + 1)
