@@ -1,6 +1,7 @@
 package com.droidtools.app
 
 import java.io.Closeable
+import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
@@ -18,12 +19,21 @@ internal interface DeviceLinkMessageChannel {
     fun receiveProcessMessage(): com.dd.plist.NSDictionary
 }
 
+/**
+ * Raw MobileBackup2 payload bytes share the service stream with DeviceLink
+ * plist messages, but are NOT wrapped in DeviceLink plist length framing.
+ */
+internal interface MobileBackup2RawDataChannel {
+    fun sendRawData(data: ByteArray, offset: Int = 0, length: Int = data.size)
+    fun receiveRawData(length: Int): ByteArray
+}
+
 internal class DeviceLinkChannel private constructor(
     private val input: InputStream,
     private val output: OutputStream,
     private val closeable: Closeable,
     private val maxPayloadBytes: Int
-) : Closeable, DeviceLinkMessageChannel {
+) : Closeable, DeviceLinkMessageChannel, MobileBackup2RawDataChannel {
     private val closed = AtomicBoolean(false)
 
     companion object {
@@ -83,6 +93,50 @@ internal class DeviceLinkChannel private constructor(
     fun receiveRawPlist(): ByteArray {
         checkOpen()
         return DeviceLinkFraming.readFrame(input, maxPayloadBytes)
+    }
+
+    /**
+     * Writes an exact raw payload segment without a plist frame header.
+     * The caller is responsible for sending this only when the negotiated
+     * MobileBackup2 state expects raw bytes.
+     */
+    @Synchronized
+    override fun sendRawData(data: ByteArray, offset: Int, length: Int) {
+        checkOpen()
+        require(offset >= 0 && length >= 0 && offset <= data.size - length) {
+            "Raw data segment is outside the source buffer"
+        }
+        require(length in 1..maxPayloadBytes) {
+            "Raw data length must be between 1 and $maxPayloadBytes bytes"
+        }
+        output.write(data, offset, length)
+        output.flush()
+    }
+
+    /**
+     * Reads exactly [length] raw bytes, without interpreting them as a plist
+     * frame. Short reads are accumulated; premature EOF is reported.
+     */
+    @Synchronized
+    override fun receiveRawData(length: Int): ByteArray {
+        checkOpen()
+        require(length in 1..maxPayloadBytes) {
+            "Raw data length must be between 1 and $maxPayloadBytes bytes"
+        }
+        val result = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val count = input.read(result, offset, length - offset)
+            if (count < 0) throw EOFException("Raw data ended after $offset of $length bytes")
+            if (count == 0) {
+                val single = input.read()
+                if (single < 0) throw EOFException("Raw data ended after $offset of $length bytes")
+                result[offset++] = single.toByte()
+            } else {
+                offset += count
+            }
+        }
+        return result
     }
 
     fun isClosed(): Boolean = closed.get()
