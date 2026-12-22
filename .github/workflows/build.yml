@@ -12,7 +12,7 @@ concurrency:
   group: droidtools-build-latest-${{ github.ref }}
   cancel-in-progress: false
 
-# Intermediate pushes run JVM tests only; signed APKs are made on the final release commit.
+# Intermediate pushes compile native transport and run JVM tests; signed APKs are made only on the final release commit.
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,13 +22,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Android NDK
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: android-actions/setup-android@v3
         with:
           packages: ndk;27.2.12479018
 
       - name: Build ARM64 mbedTLS
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         run: |
           git clone --depth 1 --branch v3.6.4 https://github.com/Mbed-TLS/mbedtls.git DroidTools/native/mbedtls
           git -C DroidTools/native/mbedtls submodule update --init --recursive
@@ -50,7 +48,6 @@ jobs:
           cp DroidTools/native/mbedtls/LICENSE DroidTools/app/src/main/assets/native/LICENSE-MBEDTLS.txt
 
       - name: Build ARM64 libusb helper
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         run: |
           git clone --depth 1 --branch v1.0.30 https://github.com/libusb/libusb.git DroidTools/native/libusb
           cd DroidTools/native

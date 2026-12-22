@@ -937,6 +937,34 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
     return MBEDTLS_ERR_SSL_TIMEOUT;
 }
 
+static int lockdown_mux_read_exact(struct lockdown_tls_transport *transport,
+                                    unsigned char *data, size_t length) {
+    if (!transport || (!data && length)) return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    size_t offset = 0;
+    while (offset < length) {
+        int rc = lockdown_tls_net_recv(transport, data + offset, length - offset);
+        if (rc > 0) {
+            offset += (size_t)rc;
+            continue;
+        }
+        if (rc == MBEDTLS_ERR_SSL_WANT_READ || rc == MBEDTLS_ERR_SSL_WANT_WRITE)
+            continue;
+        return rc == 0 ? MBEDTLS_ERR_SSL_CONN_EOF : rc;
+    }
+    return 0;
+}
+
+static int lockdown_bytes_contain(const unsigned char *data, size_t length,
+                                  const char *needle) {
+    if (!data || !needle) return 0;
+    size_t needle_length = strlen(needle);
+    if (needle_length == 0 || needle_length > length) return 0;
+    for (size_t i = 0; i <= length - needle_length; ++i) {
+        if (memcmp(data + i, needle, needle_length) == 0) return 1;
+    }
+    return 0;
+}
+
 static int lockdown_tls_read_file(const char *path, char **out,
                                   size_t *out_length) {
     if (!path || !*path || !out || !out_length) return -1;
@@ -1658,6 +1686,143 @@ static int perform_lockdown_device_action(
             return 1;
         }
         fprintf(stdout, "DEVICE_ACTION_SUCCESS action=recovery\n");
+        return 0;
+    }
+
+    if (strcmp(action, "mobilebackup2_probe") == 0) {
+        if (!lockdown_ssl_required || !lockdown_tls) {
+            fprintf(stdout, "MOBILEBACKUP2_PROBE_FAILED reason=LOCKDOWN_TLS_SESSION_REQUIRED\n");
+            return -1;
+        }
+
+        const char *request =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>StartService</string>"
+            "<key>Service</key><string>com.apple.mobilebackup2</string>"
+            "</dict></plist>";
+
+        int rc = lockdown_exchange_xml_tls(
+            &lockdown_tls->ssl, request, response, sizeof(response)
+        );
+        *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
+        if (rc != 0) {
+            fprintf(stdout, "MOBILEBACKUP2_PROBE_FAILED stage=start_service_transport code=%d\n", rc);
+            return rc;
+        }
+
+        int service_port = 0;
+        if (!lockdown_response_success(response, "StartService") ||
+            lockdown_xml_integer_value(response, "Port", &service_port) != 0 ||
+            service_port <= 0 || service_port > 65535) {
+            lockdown_log_error("MOBILEBACKUP2_START_SERVICE_REJECTED", response);
+            fprintf(stdout, "MOBILEBACKUP2_PROBE_FAILED stage=start_service_response\n");
+            return 1;
+        }
+        int service_ssl = lockdown_xml_boolean_value(response, "EnableServiceSSL") == 1;
+        fprintf(stdout, "MOBILEBACKUP2_SERVICE_STARTED port=%d ssl=%d\n",
+                service_port, service_ssl);
+
+        const uint16_t service_source_port = 0xC352;
+        uint32_t service_send_seq = 0;
+        uint32_t service_recv_next = 0;
+        rc = mux_tcp_connect(
+            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            service_source_port, (uint16_t)service_port,
+            next_mux_packet_id, &service_send_seq, &service_recv_next
+        );
+        if (rc != 0) {
+            fprintf(stdout, "MOBILEBACKUP2_PROBE_FAILED stage=service_tcp code=%d\n", rc);
+            return rc;
+        }
+
+        unsigned char length_prefix[4];
+        uint32_t payload_length = 0;
+        unsigned char *payload = NULL;
+        if (service_ssl) {
+            struct lockdown_tls_session service_tls;
+            rc = lockdown_tls_enable(
+                &service_tls, handle, endpoint_in, endpoint_out,
+                peer_mux_tx, service_source_port, (uint16_t)service_port,
+                &service_send_seq, &service_recv_next,
+                *next_mux_packet_id, tls_credentials_path
+            );
+            if (rc == 0) {
+                *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+                rc = lockdown_tls_read_exact(&service_tls.ssl, length_prefix,
+                                             sizeof(length_prefix));
+            }
+            if (rc == 0) {
+                payload_length = get_be32(length_prefix);
+                if (payload_length < 8 || payload_length > 16U * 1024U * 1024U) {
+                    rc = MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+                } else {
+                    payload = (unsigned char *)malloc(payload_length);
+                    if (!payload) rc = MBEDTLS_ERR_SSL_ALLOC_FAILED;
+                }
+            }
+            if (rc == 0) {
+                rc = lockdown_tls_read_exact(&service_tls.ssl, payload, payload_length);
+            }
+            *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+            if (rc == 0) (void)mbedtls_ssl_close_notify(&service_tls.ssl);
+            lockdown_tls_session_free(&service_tls);
+        } else {
+            struct lockdown_tls_transport service_transport;
+            memset(&service_transport, 0, sizeof(service_transport));
+            service_transport.handle = handle;
+            service_transport.endpoint_in = endpoint_in;
+            service_transport.endpoint_out = endpoint_out;
+            service_transport.peer_mux_tx = peer_mux_tx;
+            service_transport.source_port = service_source_port;
+            service_transport.lockdown_port = (uint16_t)service_port;
+            service_transport.send_seq = &service_send_seq;
+            service_transport.recv_next = &service_recv_next;
+            service_transport.next_mux_packet_id = *next_mux_packet_id;
+
+            rc = lockdown_mux_read_exact(&service_transport, length_prefix,
+                                         sizeof(length_prefix));
+            if (rc == 0) {
+                payload_length = get_be32(length_prefix);
+                if (payload_length < 8 || payload_length > 16U * 1024U * 1024U) {
+                    rc = MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+                } else {
+                    payload = (unsigned char *)malloc(payload_length);
+                    if (!payload) rc = MBEDTLS_ERR_SSL_ALLOC_FAILED;
+                }
+            }
+            if (rc == 0) {
+                rc = lockdown_mux_read_exact(&service_transport, payload, payload_length);
+            }
+            *next_mux_packet_id = service_transport.next_mux_packet_id;
+        }
+
+        if (rc != 0) {
+            free(payload);
+            fprintf(stdout, "MOBILEBACKUP2_PROBE_FAILED stage=first_device_link_frame code=%d\n", rc);
+            return rc;
+        }
+
+        const int is_binary_plist = payload_length >= 8 &&
+            memcmp(payload, "bplist00", 8) == 0;
+        const int is_version_exchange = lockdown_bytes_contain(
+            payload, payload_length, "DLMessageVersionExchange"
+        );
+        if (!is_binary_plist || !is_version_exchange) {
+            fprintf(stdout,
+                    "MOBILEBACKUP2_PROBE_FAILED stage=first_device_link_frame invalid=1 bytes=%u binary_plist=%d version_exchange=%d\n",
+                    payload_length, is_binary_plist, is_version_exchange);
+            free(payload);
+            return 1;
+        }
+
+        fprintf(stdout,
+                "MOBILEBACKUP2_DEVICE_LINK_FRAME_OK type=DLMessageVersionExchange bytes=%u binary_plist=1\n",
+                payload_length);
+        fprintf(stdout,
+                "MOBILEBACKUP2_PROBE_SUCCESS restore_sent=0 device_modified=0 reboot_requested=0\n");
+        free(payload);
         return 0;
     }
 

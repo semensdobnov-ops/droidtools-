@@ -1549,7 +1549,7 @@ class MainActivity : Activity() {
         action: String? = null,
         onOutputLine: ((String) -> Unit)? = null
     ): String {
-        require(action == null || action in setOf("prepare", "restart", "shutdown", "recovery")) {
+        require(action == null || action in setOf("prepare", "restart", "shutdown", "recovery", "mobilebackup2_probe")) {
             "Недопустимая команда управления устройством"
         }
         val match = Regex("/dev/bus/usb/(\\d+)/(\\d+)").find(device.deviceName)
@@ -1884,7 +1884,30 @@ class MainActivity : Activity() {
                         prepared.pairRecordXml,
                         prepared.tlsCredentialsPem
                     )
-                    result += "\nPAIRING_ATTEMPT_BEGIN\n$pairingResult\nPAIRING_ATTEMPT_END"
+                    result += "\nPAIRING_ATTEMPT_BEGIN\n" + pairingResult + "\nPAIRING_ATTEMPT_END"
+
+                    val targetProductType = Regex("(?m)^LOCKDOWN_GETVALUE key=ProductType value=([^\\s]+)$")
+                        .find(result)?.groupValues?.get(1)
+                    val targetProductVersion = Regex("(?m)^LOCKDOWN_GETVALUE key=ProductVersion value=([^\\s]+)$")
+                        .find(result)?.groupValues?.get(1)
+
+                    // This is a read-only service handshake, limited to the iPhone SE 2020
+                    // on the user's known iOS 18.7.8 target. It explicitly excludes iPad 10.
+                    if (targetProductType == "iPhone12,8" &&
+                        targetProductVersion == "18.7.8" &&
+                        pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
+                    ) {
+                        val serviceProbe = runNativeUsbMuxProbe(
+                            device,
+                            prepared.pairRecordXml,
+                            prepared.tlsCredentialsPem,
+                            action = "mobilebackup2_probe"
+                        )
+                        result += "\nMOBILEBACKUP2_SERVICE_PROBE_BEGIN\n" + serviceProbe +
+                            "\nMOBILEBACKUP2_SERVICE_PROBE_END"
+                    } else {
+                        result += "\nMOBILEBACKUP2_SERVICE_PROBE_SKIPPED reason=TARGET_OR_TLS_NOT_MATCHED"
+                    }
                 } catch (e: Exception) {
                     result += "\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
                 }
@@ -1897,6 +1920,14 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
+                                result.contains("MOBILEBACKUP2_DEVICE_LINK_FRAME_OK") -> {
+                                    status.text = "MobileBackup2 доступна · восстановление не запускалось"
+                                    deviceInfo.text = "Служба MobileBackup2 открылась, TLS и первый DeviceLink-кадр подтверждены. Команда Restore не отправлялась, файлы не передавались, перезагрузки не было.\n$result"
+                                }
+                                result.contains("MOBILEBACKUP2_PROBE_FAILED") -> {
+                                    status.text = "Служба MobileBackup2 пока не прошла проверку"
+                                    deviceInfo.text = "PairRecord и Lockdown проверены, но отдельная служба MobileBackup2 не подтвердила DeviceLink.\n$result"
+                                }
                                 result.contains("LOCKDOWN_TLS_HANDSHAKE_FAILED") -> {
                                     status.text = "Lockdown-сессия открыта, но TLS не установлен"
                                     deviceInfo.text = "Базовая информация сохранена. Устройство приняло StartSession, но защищённое рукопожатие завершилось ошибкой. Подробный код TLS находится ниже в журнале.\n$result"
