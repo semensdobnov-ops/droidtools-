@@ -1241,12 +1241,14 @@ class MainActivity : Activity() {
      */
     private fun startNativeMobileBackup2Proxy(
         device: UsbDevice,
+        targetProductType: String,
+        targetProductVersion: String,
         pairRecordXml: String,
         tlsCredentialsPem: String,
         onLogLine: ((String) -> Unit)? = null
     ): NativeMobileBackup2Proxy {
-        require(lastProductType == "iPhone12,8" &&
-            Regex("\\d+(?:\\.\\d+){1,2}").find(lastProductVersion.orEmpty())?.value == "18.7.8"
+        require(targetProductType == "iPhone12,8" &&
+            Regex("\\d+(?:\\.\\d+){1,2}").find(targetProductVersion)?.value == "18.7.8"
         ) {
             "MobileBackup2 proxy is restricted to iPhone SE 2020 running iOS 18.7.8."
         }
@@ -2172,14 +2174,42 @@ class MainActivity : Activity() {
                         targetProductVersion == "18.7.8" &&
                         pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
                     ) {
-                        val serviceProbe = runNativeUsbMuxProbe(
-                            device,
-                            prepared.pairRecordXml,
-                            prepared.tlsCredentialsPem,
-                            action = "mobilebackup2_probe"
-                        )
-                        result += "\nMOBILEBACKUP2_SERVICE_PROBE_BEGIN\n" + serviceProbe +
-                            "\nMOBILEBACKUP2_SERVICE_PROBE_END"
+                        var proxy: NativeMobileBackup2Proxy? = null
+                        try {
+                            proxy = startNativeMobileBackup2Proxy(
+                                device = device,
+                                targetProductType = targetProductType,
+                                targetProductVersion = targetProductVersion,
+                                pairRecordXml = prepared.pairRecordXml,
+                                tlsCredentialsPem = prepared.tlsCredentialsPem
+                            )
+                            val serviceLine = proxy.stderrLines.firstOrNull {
+                                it.contains("MOBILEBACKUP2_PROXY_SERVICE_STARTED")
+                            } ?: throw IllegalStateException(
+                                "В журнале native proxy нет подтверждения StartService."
+                            )
+                            val servicePort = Regex("port=(\\d+)")
+                                .find(serviceLine)?.groupValues?.get(1)?.toIntOrNull()
+                                ?: throw IllegalStateException("Не удалось прочитать порт MobileBackup2.")
+                            val service = LockdownServiceProtocol.ServiceDescriptor(
+                                identifier = LockdownServiceProtocol.MOBILE_BACKUP2_SERVICE,
+                                port = servicePort,
+                                sslEnabled = true
+                            )
+                            val handshake = MobileBackup2ReadOnlyHandshakeProbe.probe(
+                                channel = proxy.channel,
+                                service = service,
+                                serviceTlsEstablished = true
+                            )
+                            result += "\nMOBILEBACKUP2_READONLY_HANDSHAKE_OK " +
+                                "protocol=${handshake.negotiatedProtocolVersion} " +
+                                "service=${handshake.serviceIdentifier} restore_sent=false files_sent=0"
+                        } catch (error: Exception) {
+                            result += "\nMOBILEBACKUP2_READONLY_HANDSHAKE_FAILED " +
+                                "${error.javaClass.simpleName}: ${error.message ?: "ошибка"}"
+                        } finally {
+                            try { proxy?.close() } catch (_: Exception) {}
+                        }
                     } else {
                         result += "\nMOBILEBACKUP2_SERVICE_PROBE_SKIPPED reason=TARGET_OR_TLS_NOT_MATCHED"
                     }
@@ -2195,9 +2225,13 @@ class MainActivity : Activity() {
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
                         if (result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                             when {
-                                result.contains("MOBILEBACKUP2_DEVICE_LINK_FRAME_OK") -> {
-                                    status.text = "MobileBackup2 доступна · восстановление не запускалось"
-                                    deviceInfo.text = "Служба MobileBackup2 открылась, TLS и первый DeviceLink-кадр подтверждены. Команда Restore не отправлялась, файлы не передавались, перезагрузки не было.\n$result"
+                                result.contains("MOBILEBACKUP2_READONLY_HANDSHAKE_OK") -> {
+                                    status.text = "MobileBackup2 · DeviceLink handshake подтверждён"
+                                    deviceInfo.text = "Lockdown открыл MobileBackup2, service TLS и DeviceLink version exchange/Hello подтверждены. Команда Restore не отправлялась, файлы не передавались, перезагрузки не было.\n$result"
+                                }
+                                result.contains("MOBILEBACKUP2_READONLY_HANDSHAKE_FAILED") -> {
+                                    status.text = "MobileBackup2 handshake пока не подтверждён"
+                                    deviceInfo.text = "PairRecord/Lockdown доступны, но read-only DeviceLink handshake не завершился. iPhone не восстанавливался и не перезагружался.\n$result"
                                 }
                                 result.contains("MOBILEBACKUP2_PROBE_FAILED") -> {
                                     status.text = "Служба MobileBackup2 пока не прошла проверку"
