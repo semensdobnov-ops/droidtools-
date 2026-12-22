@@ -58,7 +58,7 @@ internal object PosterBoardApplyPreflight {
         val files = root.walkTopDown().filter { file ->
             if (!file.isFile) return@filter false
             val relative = try { file.relativeTo(root).invariantSeparatorsPath } catch (_: Exception) { return@filter false }
-            relative.split('/').none { segment -> segment == "__MACOSX" || segment.startsWith(".") }
+            relative.split('/').none { segment -> segment.equals("__MACOSX", ignoreCase = true) || segment.startsWith(".") }
         }.toList()
         if (files.isEmpty()) blockers += "В пакете нет файлов."
         if (files.size > MAX_FILES) blockers += "Количество файлов превышает лимит $MAX_FILES."
