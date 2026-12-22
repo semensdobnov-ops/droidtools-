@@ -12,6 +12,7 @@ concurrency:
   group: droidtools-build-latest-${{ github.ref }}
   cancel-in-progress: false
 
+# Intermediate pushes run JVM tests only; signed APKs are made on the final release commit.
 jobs:
   build:
     runs-on: ubuntu-latest
