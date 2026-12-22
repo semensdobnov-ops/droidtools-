@@ -38,7 +38,7 @@ class MobileBackup2RestoreSessionTest {
     fun sendsRestoreAndRecordsAcceptedResponse() {
         val channel = FakeChannel(response(0))
         val session = MobileBackup2RestoreSession(
-            channel, "target-id", "source-id", mapOf(" isEncrypted " to false)
+            channel, "target-id", "source-id", mapOf<String, Any>(" isEncrypted " to false)
         )
 
         val result = session.exchange()
@@ -55,7 +55,7 @@ class MobileBackup2RestoreSessionTest {
     @Test
     fun recordsDeviceRejectionWithoutTreatingItAsTransportFailure() {
         val channel = FakeChannel(response(14, "Rejected"))
-        val session = MobileBackup2RestoreSession(channel, "target", "source", emptyMap())
+        val session = MobileBackup2RestoreSession(channel, "target", "source", emptyMap<String, Any>())
 
         val result = session.exchange()
 
