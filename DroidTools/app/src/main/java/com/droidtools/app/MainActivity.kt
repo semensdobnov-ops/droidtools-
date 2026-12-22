@@ -1004,16 +1004,28 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Пакет PosterBoard")
                     .setMessage(details)
-                    .setPositiveButton("Посмотреть файлы") { _, _ -> showPocketPosterContents(item) }
-                    .setNeutralButton("Проверить подготовку") { _, _ -> showPosterBoardPreflight(item) }
-                    .setNegativeButton("Закрыть", null)
-                    .setNeutralButton("Удалить") { _, _ ->
-                        if (PocketPosterLibrary.remove(item)) {
-                            posterBoardPackageStatus?.text = "Пакет удалён из библиотеки."
-                        } else {
-                            posterBoardPackageStatus?.text = "Не удалось удалить пакет."
+                    .setItems(
+                        arrayOf(
+                            "Посмотреть файлы",
+                            "Проверить подготовку",
+                            "Собрать локальный MobileBackup2-пакет",
+                            "Удалить пакет"
+                        )
+                    ) { _, selected ->
+                        when (selected) {
+                            0 -> showPocketPosterContents(item)
+                            1 -> showPosterBoardPreflight(item)
+                            2 -> preparePosterBoardRestorePackage(item)
+                            3 -> {
+                                if (PocketPosterLibrary.remove(item)) {
+                                    posterBoardPackageStatus?.text = "Пакет удалён из библиотеки."
+                                } else {
+                                    posterBoardPackageStatus?.text = "Не удалось удалить пакет."
+                                }
+                            }
                         }
                     }
+                    .setNegativeButton("Закрыть", null)
                     .show()
             }
             .setNegativeButton("Закрыть", null)
@@ -1101,6 +1113,100 @@ class MainActivity : Activity() {
             .setMessage(report)
             .setPositiveButton("Готово", null)
             .show()
+    }
+
+    /**
+     * Builds a PosterBoard-only sparse MobileBackup2 package locally.
+     * This method never opens the iPhone restore service or sends files.
+     */
+    private fun preparePosterBoardRestorePackage(item: PocketPosterLibrary.Item) {
+        val productType = lastProductType
+        val productVersion = lastProductVersion?.let {
+            Regex("\\d+(?:\\.\\d+){1,2}").find(it)?.value
+        }
+        if (productType != "iPhone12,8" || productVersion != "18.7.8") {
+            AlertDialog.Builder(this)
+                .setTitle("Подготовка заблокирована")
+                .setMessage(
+                    "Для локальной подготовки задан целевой iPhone SE 2020 (iPhone12,8) с iOS 18.7.8. " +
+                        "Сейчас определено: ${productType ?: "модель не определена"} / " +
+                        "${productVersion ?: "версия не определена"}. " +
+                        "Устройство не изменялось."
+                )
+                .setPositiveButton("ОК", null)
+                .show()
+            return
+        }
+
+        val progress = AlertDialog.Builder(this)
+            .setTitle("Подготовка MobileBackup2")
+            .setMessage("Проверяю .tendies, сопоставляю PosterBoard-файлы и создаю локальный пакет…")
+            .setCancelable(false)
+            .create()
+        progress.show()
+
+        Thread({
+            var report: String
+            try {
+                val result = PosterBoardRestorePipeline.prepare(
+                    item = item,
+                    productVersion = productVersion
+                )
+                if (!result.complete || result.bundle == null) {
+                    report = buildString {
+                        append("Подготовка заблокирована.\n\n")
+                        result.blockers.forEach { append("• ").append(it).append('\n') }
+                        if (result.notes.isNotEmpty()) {
+                            append("\nПримечания:\n")
+                            result.notes.forEach { append("• ").append(it).append('\n') }
+                        }
+                        append("\niPhone не подключался и не изменялся.")
+                    }
+                } else {
+                    val root = File(cacheDir, "posterboard-prepared").apply {
+                        if (!exists() && !mkdirs()) {
+                            throw IllegalStateException("Не удалось создать локальную папку пакетов.")
+                        }
+                    }.canonicalFile
+                    val safeId = item.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                        .take(64).ifBlank { "posterboard-package" }
+                    val destination = File(root, safeId)
+                    require(destination.canonicalFile.parentFile == root) {
+                        "Путь локального пакета вышел за пределы cache."
+                    }
+                    if (destination.exists() && !destination.deleteRecursively()) {
+                        throw IllegalStateException("Не удалось заменить предыдущий локальный пакет.")
+                    }
+                    result.bundle.writeToDirectory(destination)
+                    report = buildString {
+                        append("Локальный пакет MobileBackup2 подготовлен.\n\n")
+                        append("Файлов из .tendies: ").append(result.sourceFileCount).append('\n')
+                        append("Файлов в пакете: ").append(result.preparedFileCount).append('\n')
+                        append("Дескрипторов: ").append(result.descriptorCount).append('\n')
+                        append("Структура PosterBoard: ").append(result.structureVersion).append('\n')
+                        append("Размер пакета: ").append(result.totalBytes).append(" байт\n")
+                        append("Manifest.mbdb, Manifest.plist, Status.plist и Info.plist созданы.\n\n")
+                        append("Папка приложения: ").append(destination.absolutePath).append('\n\n')
+                        append("ПАКЕТ НЕ ОТПРАВЛЯЛСЯ НА IPHONE. Команда Restore не запускалась, перезагрузки не было.")
+                    }
+                }
+            } catch (error: Exception) {
+                report = "Не удалось подготовить локальный пакет: ${error.javaClass.simpleName}: " +
+                    "${error.message ?: "ошибка"}\n\niPhone не подключался и не изменялся."
+            }
+            runOnUiThread {
+                if (!isFinishing) {
+                    progress.dismiss()
+                    AlertDialog.Builder(this)
+                        .setTitle("Подготовка PosterBoard")
+                        .setMessage(report)
+                        .setPositiveButton("Готово", null)
+                        .show()
+                } else {
+                    progress.dismiss()
+                }
+            }
+        }, "DroidTools-posterboard-prepare").start()
     }
 
     private fun compareOsVersions(first: String, second: String): Int {
