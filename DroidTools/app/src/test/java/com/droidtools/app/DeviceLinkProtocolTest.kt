@@ -96,6 +96,54 @@ class DeviceLinkProtocolTest {
         }
     }
 
+
+    @Test
+    fun parsesCompatibleDeviceLinkVersionExchange() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessageVersionExchange", 400, 0),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        val version = DeviceLinkProtocol.parseVersionExchange(payload)
+        assertEquals(400L, version.major)
+        assertEquals(0L, version.minor)
+    }
+
+    @Test
+    fun encodesDeviceLinkVersionExchangeReply() {
+        val payload = DeviceLinkProtocol.encodeVersionExchangeReply(400L)
+        val root = ApplePropertyListCodec.parseObject(payload) as com.dd.plist.NSArray
+        assertEquals("DLMessageVersionExchange", root.objectAtIndex(0).toString())
+        assertEquals("DLVersionsOk", root.objectAtIndex(1).toString())
+        assertEquals("400", root.objectAtIndex(2).toString())
+    }
+
+    @Test
+    fun rejectsNewerDeviceLinkVersion() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessageVersionExchange", 401, 0),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument { DeviceLinkProtocol.parseVersionExchange(payload) }
+    }
+
+    @Test
+    fun validatesDeviceReadyMessage() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessageDeviceReady"),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        DeviceLinkProtocol.validateDeviceReady(payload)
+    }
+
+    @Test
+    fun rejectsUnexpectedDeviceReadyMessage() {
+        val payload = ApplePropertyListCodec.encodeObject(
+            listOf("DLMessagePing", "ready"),
+            ApplePropertyListCodec.Format.BINARY
+        )
+        expectIllegalArgument { DeviceLinkProtocol.validateDeviceReady(payload) }
+    }
+
     private fun expectIllegalArgument(block: () -> Unit) {
         try {
             block()
