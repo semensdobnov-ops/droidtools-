@@ -111,6 +111,17 @@ internal object DeviceLinkProtocol {
         return message
     }
 
+    /**
+     * Decodes the final MobileBackup2 operation result carried inside a
+     * DLMessageProcessMessage envelope.
+     */
+    fun decodeOperationResult(
+        data: ByteArray,
+        maxBytes: Int = DeviceLinkFraming.DEFAULT_MAX_PAYLOAD_BYTES
+    ): MobileBackup2OperationResult.Result {
+        return MobileBackup2OperationResult.parse(decodeProcessMessage(data, maxBytes))
+    }
+
     /** Writes one binary-plist DeviceLink process message using the bounded frame codec. */
     fun writeProcessMessage(output: OutputStream, message: Map<String, *>, maxBytes: Int = DeviceLinkFraming.DEFAULT_MAX_PAYLOAD_BYTES) {
         DeviceLinkFraming.writeFrame(output, encodeProcessMessage(message, maxBytes = maxBytes), maxBytes)
