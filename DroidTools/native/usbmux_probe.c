@@ -838,7 +838,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         int transferred = 0;
         int rc = read_mux_tcp_packet(transport->handle, transport->endpoint_in, frame,
             (int)sizeof(frame), &transferred, transport->peer_mux_tx,
-            "read Lockdown TLS TCP payload", 2000U, 1);
+            "read Lockdown TLS TCP payload", 2000U, 16);
         if (rc != 0) {
             if (transport->nonblocking_reads && rc == LIBUSB_ERROR_TIMEOUT)
                 return MBEDTLS_ERR_SSL_WANT_READ;
