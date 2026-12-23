@@ -49,7 +49,8 @@ internal object PairRecordStore {
         val pairRecordXml: String,
         // Ephemeral TLS material; the stored PairRecord remains AES-GCM encrypted.
         // This value is written only to a short-lived app-private file for the root helper.
-        val tlsCredentialsPem: String
+        val tlsCredentialsPem: String,
+        val reusedExistingRecord: Boolean = false
     )
 
     private const val PREFS = "droidtools_pairing_v1"
@@ -141,7 +142,8 @@ internal object PairRecordStore {
             hostId = record.hostId,
             systemBuid = record.systemBuid,
             pairRecordXml = record.toPairRecordXml(),
-            tlsCredentialsPem = record.toTlsCredentialsPem()
+            tlsCredentialsPem = record.toTlsCredentialsPem(),
+            reusedExistingRecord = previous != null
         )
     }
 
@@ -344,7 +346,8 @@ internal object PairRecordStore {
             hostId = record.hostId,
             systemBuid = record.systemBuid,
             pairRecordXml = record.toPairRecordXml(),
-            tlsCredentialsPem = record.toTlsCredentialsPem()
+            tlsCredentialsPem = record.toTlsCredentialsPem(),
+            reusedExistingRecord = true
         )
     }
 

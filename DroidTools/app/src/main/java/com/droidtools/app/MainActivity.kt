@@ -2494,7 +2494,13 @@ class MainActivity : Activity() {
                     .find(prepareOutput)?.groupValues?.get(1)
                     ?: throw IllegalStateException("Устройство не передало DevicePublicKey. Команда не отправлена.\n" + prepareOutput)
                 val prepared = PairRecordStore.prepare(this, devicePublicKey)
-                updateOperationProgress("Проверяю доверие iPhone. Если на экране появилось окно «Доверять этому компьютеру», разблокируй iPhone и нажми «Доверять». Ожидание может занять до 90 секунд.")
+                updateOperationProgress(
+                    if (prepared.reusedExistingRecord) {
+                        "Использую сохранённое сопряжение. Повторно подтверждать доверие не нужно, если iPhone сам не покажет системный запрос."
+                    } else {
+                        "Создана новая пара. Разблокируй iPhone и подтверди доверие только если на его экране появится системное окно."
+                    }
+                )
                 val actionOutput = runNativeUsbMuxProbe(
                     device,
                     prepared.pairRecordXml,
@@ -2628,9 +2634,18 @@ class MainActivity : Activity() {
 
             if (devicePublicKey != null && result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                 try {
-                    updateOperationProgress("Проверяю доверие. Разблокируй iPhone и подтверди «Доверять этому компьютеру», если появится запрос. Подожди, пока защищённое соединение установится.")
+                    updateOperationProgress("Проверяю сохранённое сопряжение. Подтверждать доверие нужно только в том случае, если iPhone сам покажет системное окно.")
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
-                    result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
+                    updateOperationProgress(
+                        if (prepared.reusedExistingRecord) {
+                            "Найдено сохранённое сопряжение. Повторный запрос доверия не требуется, если iPhone сам его не покажет. Проверяю TLS…"
+                        } else {
+                            "Сохранённой пары нет: подготовлена новая. Подтверди доверие на iPhone только при появлении системного окна."
+                        }
+                    )
+                    result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore record=" +
+                        (if (prepared.reusedExistingRecord) "reused" else "created") +
+                        " hostId=hidden systemBuid=hidden"
 
                     runOnUiThread {
                         if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
