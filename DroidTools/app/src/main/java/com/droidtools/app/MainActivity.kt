@@ -299,7 +299,7 @@ class MainActivity : Activity() {
         }
         val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heroDevicePhoto = ImageView(this).apply {
-            contentDescription = "Фотография iPhone SE"
+            contentDescription = "Фотография подключённого устройства Apple"
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = rounded(Color.WHITE, 18)
             setPadding(dp(4), dp(4), dp(4), dp(4))
