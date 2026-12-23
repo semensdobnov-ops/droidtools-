@@ -747,7 +747,7 @@ static int lockdown_start_session(libusb_device_handle *handle,
  * Lockdown switches the existing usbmux TCP byte stream to TLS immediately
  * after a successful StartSession when EnableSessionSSL is true. The TLS
  * client identity is supplied by the Android PairRecord adapter as a PEM
- * certificate/private-key pair (currently HostCertificate + HostPrivateKey).
+ * certificate/private-key pair (RootCertificate + RootPrivateKey, matching libimobiledevice).
  * Credentials are supplied through a short-lived 0600 file and are never
  * printed to the diagnostic log.
  */
@@ -1051,7 +1051,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return -1;
     }
 
-    fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=first_PEM_certificate private_key=first_PEM_private_key\n");
+    fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=RootCertificate private_key=RootPrivateKey\n");
     const char *cert_start = strstr(credentials, "-----BEGIN CERTIFICATE-----");
     const char *cert_end = cert_start ? strstr(cert_start, "-----END CERTIFICATE-----") : NULL;
 
