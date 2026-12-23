@@ -47,6 +47,30 @@ class DeviceInfoDashboardTest {
     }
 
     @Test
+    fun placesNewBatterySimAndImeisInCorrectSections() {
+        val dashboard = DeviceInfoDashboard.parse(
+            """
+                IMEI 3: 123450987654321
+                Напряжение аккумулятора: 3850
+                Температура аккумулятора: 28
+                Серийный номер аккумулятора: BAT123
+                Дата изготовления аккумулятора: 2024-01
+                Версия настроек оператора: 60.0
+                Пакет оператора: com.example.carrier
+                Состояние SIM: Ready
+                Состояние лотка SIM: Present
+            """.trimIndent()
+        )
+        val bySection = dashboard.sections.associate { it.title to it.entries.map { entry -> entry.label } }
+        assertTrue(bySection["Идентификаторы"].orEmpty().contains("IMEI 3"))
+        assertTrue(bySection["Аккумулятор"].orEmpty().contains("Температура аккумулятора"))
+        assertTrue(bySection["Аккумулятор"].orEmpty().contains("Дата изготовления аккумулятора"))
+        assertTrue(bySection["Связь"].orEmpty().contains("Состояние SIM"))
+        assertTrue(bySection["Связь"].orEmpty().contains("Пакет оператора"))
+        assertEquals(9, dashboard.fieldCount)
+    }
+
+    @Test
     fun keepsFalseValuesAndLegitimateInactiveActivationState() {
         val dashboard = DeviceInfoDashboard.parse(
             """
