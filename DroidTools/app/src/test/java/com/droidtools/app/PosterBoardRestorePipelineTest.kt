@@ -37,7 +37,7 @@ class PosterBoardRestorePipelineTest {
 
             val result = PosterBoardRestorePipeline.prepare(
                 item = item,
-                productVersion = "18.7.8",
+                productVersion = "18.7.4",
                 timestampSeconds = 1L,
                 uuidFactory = { "00000000-0000-4000-8000-000000000001" },
                 wallpaperIdFactory = { 12345 }
@@ -101,7 +101,7 @@ class PosterBoardRestorePipelineTest {
             )
             File(content, "extra.bin").writeBytes(byteArrayOf(4))
 
-            val result = PosterBoardRestorePipeline.prepare(item, "18.7.8", timestampSeconds = 1L)
+            val result = PosterBoardRestorePipeline.prepare(item, "18.7.4", timestampSeconds = 1L)
 
             assertFalse(result.complete)
             assertNull(result.bundle)
