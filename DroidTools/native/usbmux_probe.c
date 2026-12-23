@@ -3225,7 +3225,7 @@ static int run_probe(uint8_t bus, uint8_t address,
                     packet_length, received);
             for (int i = 0; i < received && i < 32; ++i)
                 fprintf(stdout, "%02x", rx_buffer[i]);
-            fprintf(stdout, "\\n");
+            fprintf(stdout, "\n");
             fflush(stdout);
 
             state.done = 0;
