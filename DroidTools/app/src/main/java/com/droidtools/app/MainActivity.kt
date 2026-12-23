@@ -20,6 +20,8 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.widget.ImageView
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -65,6 +67,8 @@ class MainActivity : Activity() {
     // Accessed only from the Android main thread.
     private var infoProbeInProgress = false
     private var darkTheme = false
+    private var devicePhotoBitmap: android.graphics.Bitmap? = null
+    private var devicePhotoLoading = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
     private var posterBoardPackageStatus: TextView? = null
@@ -194,8 +198,7 @@ class MainActivity : Activity() {
             setTextColor(muted)
             setPadding(0, dp(2), 0, 0)
         })
-        header.addView(heading)
-        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(heading, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(Button(this).apply {
             text = if (darkTheme) "☀" else "☾"
             contentDescription = if (darkTheme) "Включить светлую тему" else "Включить тёмную тему"
@@ -207,9 +210,15 @@ class MainActivity : Activity() {
                 rounded(if (darkTheme) Color.rgb(37, 42, 63) else Color.WHITE, 18),
                 null
             )
-            minWidth = dp(48)
-            minHeight = dp(46)
+            minWidth = 0
+            minHeight = 0
             stateListAnimator = null
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginStart = dp(8)
+                width = dp(44)
+                height = dp(44)
+            }
             elevation = dp(2).toFloat()
             setOnClickListener { button ->
                 button.animate().rotationBy(180f).setDuration(260).start()
@@ -283,14 +292,17 @@ class MainActivity : Activity() {
             elevation = dp(12).toFloat()
         }
         val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        heroTop.addView(TextView(this).apply {
-            text = ""
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = rounded(Color.argb(42, 255, 255, 255), 17)
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
-        })
+        val heroDevicePhoto = ImageView(this).apply {
+            contentDescription = "Фотография iPhone SE"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(Color.WHITE, 18)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(86), dp(104)).apply {
+                marginEnd = dp(14)
+            }
+        }
+        loadDevicePhoto(heroDevicePhoto)
+        heroTop.addView(heroDevicePhoto)
         val heroText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         heroText.addView(TextView(this).apply {
             text = "APPLE DEVICE"
@@ -309,6 +321,12 @@ class MainActivity : Activity() {
         heroText.addView(heroDeviceLabel)
         heroTop.addView(heroText)
         hero.addView(heroTop)
+        hero.addView(TextView(this).apply {
+            text = "Фото: Phiarc · Wikimedia Commons · CC BY-SA 4.0"
+            textSize = 9f
+            setTextColor(if (darkTheme) Color.rgb(214, 221, 240) else Color.rgb(72, 81, 113))
+            setPadding(0, dp(7), 0, 0)
+        })
         hero.addView(View(this).apply { setBackgroundColor(Color.argb(55, 255, 255, 255)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(17); bottomMargin = dp(13) })
         status = TextView(this).apply {
@@ -327,14 +345,15 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        summaryHeader.addView(TextView(this).apply {
-            text = "▯"
-            textSize = 34f
-            gravity = Gravity.CENTER
-            setTextColor(if (darkTheme) Color.rgb(215, 222, 255) else Color.rgb(73, 91, 157))
-            background = rounded(if (darkTheme) Color.rgb(48, 54, 88) else Color.rgb(235, 239, 255), 15)
+        val summaryDevicePhoto = ImageView(this).apply {
+            contentDescription = "Фотография подключаемого iPhone"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = rounded(Color.WHITE, 15)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             layoutParams = LinearLayout.LayoutParams(dp(66), dp(88))
-        })
+        }
+        loadDevicePhoto(summaryDevicePhoto)
+        summaryHeader.addView(summaryDevicePhoto)
         val summaryHeading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), 0, 0, 0)
@@ -1538,27 +1557,18 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    // Layered translucent surfaces create a Liquid Glass look without API-31-only blur effects.
+    // Google Pixel-inspired Material You surfaces: calm tonal background and clear contrast.
     private fun glassBackdrop(): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            if (darkTheme) intArrayOf(
-                Color.rgb(18, 23, 42), Color.rgb(30, 28, 57), Color.rgb(13, 20, 37)
-            ) else intArrayOf(
-                Color.rgb(239, 244, 255), Color.rgb(230, 235, 251), Color.rgb(246, 241, 255)
-            )
-        )
+        GradientDrawable().apply {
+            setColor(if (darkTheme) Color.rgb(19, 20, 26) else Color.rgb(247, 245, 250))
+        }
 
     private fun glassSurface(radius: Int, tint: Int): GradientDrawable {
-        val alpha = if (darkTheme) 175 else 185
-        val tinted = Color.argb(alpha, Color.red(tint), Color.green(tint), Color.blue(tint))
-        val lower = if (darkTheme) Color.argb(135, 32, 40, 68) else Color.argb(145, 235, 241, 255)
-        return GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(tinted, lower)
-        ).apply {
+        val surface = if (darkTheme) Color.rgb(38, 40, 49) else Color.rgb(255, 251, 254)
+        return GradientDrawable().apply {
+            setColor(surface)
             cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), if (darkTheme) Color.argb(185, 164, 181, 232) else Color.argb(230, 255, 255, 255))
+            setStroke(dp(1), if (darkTheme) Color.rgb(70, 72, 82) else Color.rgb(226, 222, 235))
         }
     }
 
@@ -1572,14 +1582,12 @@ class MainActivity : Activity() {
     private fun panel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(19), dp(19), dp(19), dp(19))
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            if (darkTheme) intArrayOf(Color.argb(192, 68, 83, 128), Color.argb(152, 29, 36, 61)) else intArrayOf(Color.argb(176, 255, 255, 255), Color.argb(142, 236, 243, 255))
-        ).apply {
-            cornerRadius = dp(25).toFloat()
-            setStroke(dp(1), if (darkTheme) Color.argb(210, 177, 194, 245) else Color.argb(240, 255, 255, 255))
+        background = GradientDrawable().apply {
+            setColor(if (darkTheme) Color.rgb(38, 40, 49) else Color.rgb(255, 251, 254))
+            cornerRadius = dp(26).toFloat()
+            setStroke(dp(1), if (darkTheme) Color.rgb(67, 69, 78) else Color.rgb(230, 226, 235))
         }
-        elevation = dp(6).toFloat()
+        elevation = dp(2).toFloat()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
@@ -1604,19 +1612,17 @@ class MainActivity : Activity() {
         textSize = 14f
         isAllCaps = false
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (primary) Color.WHITE else if (darkTheme) Color.rgb(239, 242, 255) else Color.rgb(49, 57, 82))
+        setTextColor(if (primary && !darkTheme) Color.WHITE else if (primary) Color.rgb(25, 30, 48) else if (darkTheme) Color.rgb(235, 232, 241) else Color.rgb(44, 43, 52))
         val shape = if (primary) {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(56, 112, 255), Color.rgb(112, 78, 238), Color.rgb(160, 76, 224))
-            ).apply { cornerRadius = dp(24).toFloat() }
+            GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(173, 190, 255) else Color.rgb(75, 91, 165))
+                cornerRadius = dp(24).toFloat()
+            }
         } else {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.argb(205, 64, 76, 115), Color.argb(170, 32, 42, 72)) else intArrayOf(Color.argb(210, 255, 255, 255), Color.argb(155, 237, 243, 255))
-            ).apply {
+            GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(48, 50, 60) else Color.rgb(242, 239, 247))
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), if (darkTheme) Color.argb(190, 154, 172, 226) else Color.argb(225, 255, 255, 255))
+                setStroke(dp(1), if (darkTheme) Color.rgb(80, 83, 94) else Color.rgb(225, 221, 232))
             }
         }
         background = RippleDrawable(
@@ -1635,6 +1641,41 @@ class MainActivity : Activity() {
             }
             false
         }
+    }
+
+    private fun loadDevicePhoto(target: ImageView) {
+        devicePhotoBitmap?.let {
+            target.setImageBitmap(it)
+            return
+        }
+        if (devicePhotoLoading) return
+        devicePhotoLoading = true
+        Thread({
+            var bitmap: android.graphics.Bitmap? = null
+            try {
+                val url = java.net.URL("https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/IPhone_SE_4.7%22_product_red_back.jpg/960px-IPhone_SE_4.7%22_product_red_back.jpg")
+                val connection = url.openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 7000
+                connection.readTimeout = 9000
+                connection.setRequestProperty("User-Agent", "DroidTools/0.11.45 (device dashboard)")
+                try {
+                    if (connection.responseCode in 200..299) {
+                        connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                // Keep the clean Material icon placeholder if the network is unavailable.
+            }
+            runOnUiThread {
+                devicePhotoLoading = false
+                if (bitmap != null && !isFinishing) {
+                    devicePhotoBitmap = bitmap
+                    target.setImageBitmap(bitmap)
+                }
+            }
+        }, "DroidTools-Device-Photo").apply { isDaemon = true }.start()
     }
 
     private fun animateEntrance(container: LinearLayout) {
