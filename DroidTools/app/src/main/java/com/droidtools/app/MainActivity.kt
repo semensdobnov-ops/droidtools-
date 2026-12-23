@@ -28,6 +28,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.TimeUnit
@@ -66,6 +67,8 @@ class MainActivity : Activity() {
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
     private var posterBoardPackageStatus: TextView? = null
+    private var operationDialog: AlertDialog? = null
+    private var operationMessage: TextView? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val permissionAction = "com.droidtools.app.USB_PERMISSION"
@@ -89,6 +92,7 @@ class MainActivity : Activity() {
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> scanUsb()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    dismissOperationProgress()
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
                     permissionRequestDeviceId = null
@@ -181,7 +185,7 @@ class MainActivity : Activity() {
             setTextColor(ink)
         })
         heading.addView(TextView(this).apply {
-            text = "iPHONE DEVICE CENTER"
+            text = "LIQUID GLASS  ·  DEVICE CENTER"
             textSize = 9f
             letterSpacing = 0.16f
             typeface = Typeface.DEFAULT_BOLD
@@ -213,7 +217,9 @@ class MainActivity : Activity() {
                 scanUsb()
             }
         })
-        page.addView(header)
+        header.background = glassSurface(24, if (darkTheme) Color.rgb(49, 58, 91) else Color.rgb(255, 255, 255))
+        header.setPadding(dp(13), dp(10), dp(10), dp(10))
+        page.addView(header, matchWrap().apply { bottomMargin = dp(15) })
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -262,10 +268,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.rgb(48, 57, 116), Color.rgb(79, 58, 143), Color.rgb(48, 69, 119))
-                else intArrayOf(Color.rgb(57, 83, 185), Color.rgb(105, 78, 190), Color.rgb(76, 105, 191))
-            ).apply { cornerRadius = dp(26).toFloat() }
-            elevation = dp(5).toFloat()
+                if (darkTheme) intArrayOf(Color.argb(232, 83, 111, 190), Color.argb(205, 107, 81, 174), Color.argb(220, 49, 87, 151))
+                else intArrayOf(Color.argb(230, 91, 132, 235), Color.argb(208, 146, 117, 224), Color.argb(220, 96, 148, 225))
+            ).apply {
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), Color.argb(210, 255, 255, 255))
+            }
+            elevation = dp(12).toFloat()
         }
         val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         heroTop.addView(TextView(this).apply {
@@ -1520,15 +1529,15 @@ class MainActivity : Activity() {
 
     private fun panel(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(17), dp(17), dp(17), dp(17))
+        setPadding(dp(19), dp(19), dp(19), dp(19))
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            if (darkTheme) intArrayOf(Color.argb(224, 52, 61, 91), Color.argb(190, 29, 36, 61)) else intArrayOf(Color.argb(218, 255, 255, 255), Color.argb(178, 246, 249, 255))
+            if (darkTheme) intArrayOf(Color.argb(192, 68, 83, 128), Color.argb(152, 29, 36, 61)) else intArrayOf(Color.argb(176, 255, 255, 255), Color.argb(142, 236, 243, 255))
         ).apply {
-            cornerRadius = dp(26).toFloat()
-            setStroke(dp(1), if (darkTheme) Color.argb(190, 153, 170, 224) else Color.argb(225, 255, 255, 255))
+            cornerRadius = dp(30).toFloat()
+            setStroke(dp(1), if (darkTheme) Color.argb(210, 177, 194, 245) else Color.argb(240, 255, 255, 255))
         }
-        elevation = dp(8).toFloat()
+        elevation = dp(11).toFloat()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
@@ -1536,7 +1545,7 @@ class MainActivity : Activity() {
     )
 
     private fun spacedButtonParams() = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, dp(56)
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(62)
     ).apply { topMargin = dp(10) }
 
     private fun actionButton(label: String, primary: Boolean): Button = Button(this).apply {
@@ -1558,7 +1567,7 @@ class MainActivity : Activity() {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(56, 112, 255), Color.rgb(112, 78, 238), Color.rgb(160, 76, 224))
-            ).apply { cornerRadius = dp(20).toFloat() }
+            ).apply { cornerRadius = dp(24).toFloat() }
         } else {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
@@ -1574,7 +1583,7 @@ class MainActivity : Activity() {
             null
         )
         elevation = dp(3).toFloat()
-        minHeight = dp(58)
+        minHeight = dp(62)
         stateListAnimator = null
         setPadding(dp(14), dp(10), dp(14), dp(10))
         setOnTouchListener { view, event ->
@@ -2020,6 +2029,42 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showOperationProgress(title: String, message: String) {
+        dismissOperationProgress()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(18))
+        }
+        content.addView(ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(
+                if (darkTheme) Color.rgb(157, 181, 255) else Color.rgb(77, 104, 221)
+            )
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        operationMessage = TextView(this).apply {
+            text = message
+            textSize = 14f
+            setTextColor(if (darkTheme) Color.rgb(235, 239, 255) else Color.rgb(48, 56, 83))
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(dp(16), 0, 0, 0)
+        }
+        content.addView(operationMessage, LinearLayout.LayoutParams(0, -2, 1f))
+        operationDialog = AlertDialog.Builder(this).setTitle(title).setView(content)
+            .setCancelable(false).create()
+        operationDialog?.show()
+    }
+
+    private fun updateOperationProgress(message: String) {
+        runOnUiThread { if (!isFinishing) operationMessage?.text = message }
+    }
+
+    private fun dismissOperationProgress() {
+        operationDialog?.dismiss()
+        operationDialog = null
+        operationMessage = null
+    }
+
     private fun performDeviceAction(action: String) {
         val device = currentAppleDevice
         if (device == null || !usbManager.hasPermission(device)) {
@@ -2042,6 +2087,7 @@ class MainActivity : Activity() {
         }
         status.text = "Подготавливаю " + actionName + "…"
         deviceInfo.text = "Проверяю USBMux, читаю ключ устройства и проверяю сохранённое сопряжение."
+        showOperationProgress("Управление устройством", "Проверяю USB-соединение и сохранённое сопряжение. Не отключай кабель.")
         setProbeEnabled(false)
 
         ioExecutor.execute {
@@ -2051,6 +2097,7 @@ class MainActivity : Activity() {
                     .find(prepareOutput)?.groupValues?.get(1)
                     ?: throw IllegalStateException("Устройство не передало DevicePublicKey. Команда не отправлена.\n" + prepareOutput)
                 val prepared = PairRecordStore.prepare(this, devicePublicKey)
+                updateOperationProgress("Проверяю доверие iPhone. Если на экране появилось окно «Доверять этому компьютеру», разблокируй iPhone и нажми «Доверять». Ожидание может занять до 90 секунд.")
                 val actionOutput = runNativeUsbMuxProbe(
                     device,
                     prepared.pairRecordXml,
@@ -2062,6 +2109,7 @@ class MainActivity : Activity() {
                 "DEVICE_ACTION_EXCEPTION " + e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
             runOnUiThread {
+                dismissOperationProgress()
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     deviceInfo.text = result
                     when {
@@ -2114,6 +2162,7 @@ class MainActivity : Activity() {
             return
         }
         infoProbeInProgress = true
+        showOperationProgress("Подключение к iPhone", "Подготавливаю USBMux и Lockdown. Не отключай кабель.")
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
         deviceTitle.text = "Устройство Apple обнаружено"
@@ -2184,6 +2233,7 @@ class MainActivity : Activity() {
 
             if (devicePublicKey != null && result.contains("LOCKDOWN_QUERYTYPE_REPLY")) {
                 try {
+                    updateOperationProgress("Проверяю доверие. Разблокируй iPhone и подтверди «Доверять этому компьютеру», если появится запрос. Подожди, пока защищённое соединение установится.")
                     val prepared = PairRecordStore.prepare(this, devicePublicKey)
                     result += "\nPAIR_RECORD_PREPARED encrypted=AndroidKeystore fingerprint=${prepared.deviceKeyFingerprint} hostId=${prepared.hostId} systemBuid=${prepared.systemBuid}"
 
@@ -2258,6 +2308,7 @@ class MainActivity : Activity() {
                 result += "\nPAIRING_SKIPPED_DEVICE_PUBLIC_KEY_UNAVAILABLE"
             }
             runOnUiThread {
+                dismissOperationProgress()
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     safeRenderDeviceSummary(result)
                     if (result.contains("USBMUX_HANDSHAKE_OK")) {
