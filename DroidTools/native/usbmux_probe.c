@@ -746,9 +746,10 @@ static int lockdown_start_session(libusb_device_handle *handle,
 /*
  * Lockdown switches the existing usbmux TCP byte stream to TLS immediately
  * after a successful StartSession when EnableSessionSSL is true. The TLS
- * client identity is RootCertificate + RootPrivateKey from the encrypted
- * Android PairRecord. Credentials are supplied through a short-lived 0600
- * file and are never printed to the diagnostic log.
+ * client identity is supplied by the Android PairRecord adapter as a PEM
+ * certificate/private-key pair (currently HostCertificate + HostPrivateKey).
+ * Credentials are supplied through a short-lived 0600 file and are never
+ * printed to the diagnostic log.
  */
 /* Implemented below the plist container helpers; used by the TLS request path. */
 static int lockdown_log_value_dictionary(const char *xml, const char *prefix);
@@ -1050,7 +1051,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return -1;
     }
 
-    fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=RootCertificate private_key=RootPrivateKey\n");
+    fprintf(stdout, "LOCKDOWN_TLS_CREDENTIALS_SELECTED certificate=first_PEM_certificate private_key=first_PEM_private_key\n");
     const char *cert_start = strstr(credentials, "-----BEGIN CERTIFICATE-----");
     const char *cert_end = cert_start ? strstr(cert_start, "-----END CERTIFICATE-----") : NULL;
 
@@ -1133,8 +1134,9 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     );
     if (rc == 0) {
         mbedtls_ssl_conf_rng(&session->config, mbedtls_ctr_drbg_random, &session->ctr_drbg);
-        /* Match libimobiledevice: the paired root certificate is presented as
-           the client identity; Lockdown's peer certificate is not PKI-verified. */
+        /* The PEM adapter supplies the paired host leaf certificate and its
+           matching private key as the TLS client identity. Lockdown's peer
+           certificate is not PKI-verified, matching the pairing transport. */
         mbedtls_ssl_conf_authmode(&session->config, MBEDTLS_SSL_VERIFY_NONE);
         rc = mbedtls_ssl_conf_own_cert(
             &session->config, &session->client_certificate,
