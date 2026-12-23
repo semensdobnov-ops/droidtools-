@@ -2782,6 +2782,74 @@ class MainActivity : Activity() {
     }
 
 
+    /**
+     * Android may briefly keep the Apple USB interface busy immediately after
+     * the user accepts the Trust prompt. Retry only failures that occur before
+     * usbmux VERSION/SETUP completes; never retry a TLS/service failure after
+     * the transport handshake has already succeeded.
+     */
+    private fun runNativeUsbMuxProbeWithRetry(
+        device: UsbDevice,
+        pairRecordXml: String? = null,
+        tlsCredentialsPem: String? = null,
+        action: String? = null,
+        onOutputLine: ((String) -> Unit)? = null
+    ): String {
+        val combined = StringBuilder()
+        val maxAttempts = 3
+        for (attempt in 1..maxAttempts) {
+            val stillConnected = usbManager.deviceList.values.any {
+                it.vendorId == 0x05AC && it.deviceId == device.deviceId
+            }
+            if (!stillConnected || !usbManager.hasPermission(device)) {
+                val message = "USBMUX_RETRY_STOP reason=DEVICE_DISCONNECTED_OR_PERMISSION_LOST attempt=$attempt"
+                onOutputLine?.invoke(message)
+                combined.append(message)
+                break
+            }
+
+            val start = "USBMUX_RETRY_ATTEMPT attempt=$attempt/$maxAttempts"
+            onOutputLine?.invoke(start)
+            if (combined.isNotEmpty()) combined.append('\n')
+            combined.append(start)
+            val output = try {
+                runNativeUsbMuxProbe(
+                    device = device,
+                    pairRecordXml = pairRecordXml,
+                    tlsCredentialsPem = tlsCredentialsPem,
+                    action = action,
+                    onOutputLine = onOutputLine
+                )
+            } catch (error: Exception) {
+                "NATIVE_PROBE_ATTEMPT_EXCEPTION " + error.javaClass.simpleName + ": " +
+                    (error.message ?: "no details")
+            }
+            combined.append('\n').append(output)
+
+            if (output.contains("USBMUX_HANDSHAKE_OK")) {
+                val done = "USBMUX_RETRY_RESULT success=true attempt=$attempt"
+                onOutputLine?.invoke(done)
+                combined.append('\n').append(done)
+                return combined.toString()
+            }
+            if (attempt < maxAttempts) {
+                val retry = "USBMUX_RETRY_WAIT reason=HANDSHAKE_NOT_COMPLETED next_attempt=" + (attempt + 1)
+                onOutputLine?.invoke(retry)
+                combined.append('\n').append(retry)
+                try {
+                    Thread.sleep(450L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        val failed = "USBMUX_RETRY_RESULT success=false attempts=$maxAttempts"
+        onOutputLine?.invoke(failed)
+        combined.append('\n').append(failed)
+        return combined.toString()
+    }
+
     private fun confirmDeviceAction(title: String, message: String, action: String) {
         AlertDialog.Builder(this)
             .setTitle(title)
@@ -2976,7 +3044,7 @@ class MainActivity : Activity() {
             // has opened an authenticated Lockdown session.
             val liveIdentityLines = StringBuilder()
             var result = try {
-                runNativeUsbMuxProbe(
+                runNativeUsbMuxProbeWithRetry(
                     device,
                     action = "prepare",
                     onOutputLine = { line ->
@@ -3059,7 +3127,7 @@ class MainActivity : Activity() {
                     }
 
                     val pairingLiveLines = StringBuilder()
-                    val pairingResultRaw = runNativeUsbMuxProbe(
+                    val pairingResultRaw = runNativeUsbMuxProbeWithRetry(
                         device,
                         prepared.pairRecordXml,
                         prepared.tlsCredentialsPem,
