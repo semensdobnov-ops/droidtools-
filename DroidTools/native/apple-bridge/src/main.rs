@@ -344,6 +344,8 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
     let signing_storage = state.root.join("sideload");
     private_dir(&signing_storage)?;
     let behavior: MaxCertsBehavior<MaxCertsCallbackBox> = MaxCertsBehavior::Error;
+    let team_for_sign = active.team.clone();
+    let team_name = active.team.name.clone().unwrap_or_else(|| "Personal Team".to_string());
     let mut sideloader = SideloaderBuilder::new(developer, active.apple_id)
         .storage(Box::new(FsStorage::new(signing_storage)))
         .machine_name("DroidTools".to_string())
@@ -355,7 +357,7 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
 
     let (signed_app, _special) = sideloader.sign_app::<_, std::future::Ready<()>>(
         ipa.clone(),
-        Some(active.team),
+        Some(team_for_sign),
         false,
         None::<fn(f32) -> std::future::Ready<()>>,
         None,
@@ -386,7 +388,7 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
         "event": "signed_ipa_ready",
         "path": output.to_string_lossy(),
         "size": output_size,
-        "teamName": active.team.name.unwrap_or_else(|| "Personal Team".to_string())
+        "teamName": team_name
     }));
     Ok(())
 }
