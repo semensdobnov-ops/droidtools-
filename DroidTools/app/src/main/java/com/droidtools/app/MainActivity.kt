@@ -42,12 +42,13 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
     private lateinit var deviceSummary: TextView
+    private lateinit var deviceFactsContainer: LinearLayout
     private lateinit var deviceTitle: TextView
     private lateinit var deviceSubtitle: TextView
     private lateinit var heroDeviceLabel: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
-    private var logExpanded = true
+    private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
     private var permissionRequestDeviceId: Int? = null
@@ -103,6 +104,7 @@ class MainActivity : Activity() {
                     deviceTitle.text = "Устройство Apple не подключено"
                     deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
                     deviceSummary.text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
+                    renderDeviceFactsFromReport(deviceSummary.text.toString())
                 }
             }
         }
@@ -185,7 +187,7 @@ class MainActivity : Activity() {
             setTextColor(ink)
         })
         heading.addView(TextView(this).apply {
-            text = "LIQUID GLASS  ·  DEVICE CENTER"
+            text = "APPLE DEVICE LAB  ·  USB DIAGNOSTICS"
             textSize = 9f
             letterSpacing = 0.16f
             typeface = Typeface.DEFAULT_BOLD
@@ -240,7 +242,11 @@ class MainActivity : Activity() {
                 )
                 setOnClickListener {
                     target()?.let { anchor ->
-                        scrollContainer.post { scrollContainer.smoothScrollTo(0, anchor.top) }
+                        scrollContainer.post {
+                            val targetRect = android.graphics.Rect(0, 0, anchor.width, anchor.height)
+                            page.offsetDescendantRectToMyCoords(anchor, targetRect)
+                            scrollContainer.smoothScrollTo(0, (targetRect.top - dp(14)).coerceAtLeast(0))
+                        }
                     }
                 }
                 layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply {
@@ -360,19 +366,31 @@ class MainActivity : Activity() {
             setBackgroundColor(if (darkTheme) Color.rgb(60, 65, 88) else Color.rgb(229, 232, 241))
         }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(15); bottomMargin = dp(12) })
         deviceSummary = TextView(this).apply {
-            text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
-            textSize = 13f
-            setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
-            setLineSpacing(dp(5).toFloat(), 1f)
-            setTextIsSelectable(true)
+            text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен"
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        summaryCard.addView(deviceSummary, matchWrap())
+        deviceFactsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        summaryCard.addView(deviceFactsContainer, matchWrap())
+        renderDeviceFactsFromReport(deviceSummary.text.toString())
+        summaryCard.addView(actionButton("Обновить характеристики", true).apply {
+            setOnClickListener {
+                val connected = currentAppleDevice
+                if (connected != null && usbManager.hasPermission(connected)) readIphoneInfo()
+                else scanUsb()
+            }
+        }, spacedButtonParams())
         summaryCard.addView(actionButton("Скопировать сведения об устройстве", false).apply {
             setOnClickListener {
+                val dashboardText = DeviceInfoDashboard.parse(deviceSummary.text.toString()).toPlainText()
                 val report = buildString {
                     append(deviceTitle.text).append('\n')
                     append(deviceSubtitle.text).append("\n\n")
-                    append(deviceSummary.text)
+                    append(dashboardText)
                 }
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 clipboard.setPrimaryClip(
@@ -411,12 +429,15 @@ class MainActivity : Activity() {
             textSize = 13f
             setTextColor(if (darkTheme) Color.rgb(211, 217, 235) else Color.rgb(65, 72, 94))
             setLineSpacing(dp(4).toFloat(), 1f)
-            setTextIsSelectable(true)
+            setTextIsSelectable(false)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
         }
-        deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 8
+        deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 5
         infoCard.addView(deviceInfo, matchWrap())
         logToggle = Button(this).apply {
-            text = if (logExpanded) "Свернуть технический журнал  ↑" else "Показать полный журнал  ↓"
+            text = if (logExpanded) "Скрыть журнал  ↑" else "Показать технические детали  ↓"
             textSize = 12f
             isAllCaps = false
             gravity = Gravity.CENTER
@@ -426,12 +447,20 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
             setOnClickListener {
                 logExpanded = !logExpanded
-                deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 8
-                text = if (logExpanded) "Свернуть технический журнал  ↑" else "Показать полный журнал  ↓"
+                deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 5
+                text = if (logExpanded) "Скрыть журнал  ↑" else "Показать технические детали  ↓"
             }
         }
         infoCard.addView(logToggle, matchWrap())
-        page.addView(infoCard, matchWrap())
+        infoCard.addView(actionButton("Скопировать технический журнал", false).apply {
+            setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("DroidTools — технический журнал", deviceInfo.text)
+                )
+                status.text = "Технический журнал скопирован"
+            }
+        }, spacedButtonParams())
         val toolsHeading = sectionTitle("Инструменты", "TOOLS")
         page.addView(toolsHeading)
         toolsTarget = toolsHeading
@@ -493,7 +522,7 @@ class MainActivity : Activity() {
         }, matchWrap())
         page.addView(actionButton("Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nПроверка usbmux VERSION. TCP-over-USB и Lockdown — следующие этапы."
+            text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  APPLE DEVICE LAB\nИнформация получена напрямую от iOS через USB / Lockdown."
             textSize = 10f
             letterSpacing = 0.025f
             setTextColor(muted)
@@ -501,6 +530,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
         })
+        page.addView(sectionTitle("Технический журнал", "ADVANCED"))
+        page.addView(infoCard, matchWrap())
         scrollContainer = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -1545,10 +1576,10 @@ class MainActivity : Activity() {
             GradientDrawable.Orientation.TL_BR,
             if (darkTheme) intArrayOf(Color.argb(192, 68, 83, 128), Color.argb(152, 29, 36, 61)) else intArrayOf(Color.argb(176, 255, 255, 255), Color.argb(142, 236, 243, 255))
         ).apply {
-            cornerRadius = dp(30).toFloat()
+            cornerRadius = dp(25).toFloat()
             setStroke(dp(1), if (darkTheme) Color.argb(210, 177, 194, 245) else Color.argb(240, 255, 255, 255))
         }
-        elevation = dp(11).toFloat()
+        elevation = dp(6).toFloat()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
@@ -1641,6 +1672,7 @@ class MainActivity : Activity() {
             deviceTitle.text = "Устройство Apple не подключено"
             deviceSubtitle.text = "Подключи iPhone или iPad для чтения характеристик"
             deviceSummary.text = "Модель: —\nВерсия iOS: —\nИмя устройства: —\nСерийный номер: —\nIMEI: —\nАккумулятор: не получен\nЦвет: не получен\nFMI / Activation Lock: не проверено"
+                    renderDeviceFactsFromReport(deviceSummary.text.toString())
             deviceInfo.text = if (devices.isEmpty()) {
                 "Android не видит USB-устройств. Проверь OTG/USB Host и кабель с передачей данных."
             } else {
@@ -1655,6 +1687,7 @@ class MainActivity : Activity() {
             deviceTitle.text = "Устройство Apple · DFU"
             deviceSubtitle.text = "Обнаружен USB DFU-интерфейс"
             deviceSummary.text = "Режим: DFU\nUSB VID: 05AC\nUSB PID: 1227\nДанные через Lockdown в этом режиме недоступны."
+            renderDeviceFactsFromReport(deviceSummary.text.toString())
             deviceInfo.text = "DFU обнаружен. Для выхода из DFU используй принудительную перезагрузку кнопками устройства."
             return
         }
@@ -1664,6 +1697,7 @@ class MainActivity : Activity() {
             deviceTitle.text = "Устройство Apple · Recovery"
             deviceSubtitle.text = "Обнаружен режим восстановления"
             deviceSummary.text = "Режим: Recovery\nUSB VID: 05AC\nUSB PID: " + apple.productId.toString(16).uppercase()
+            renderDeviceFactsFromReport(deviceSummary.text.toString())
             deviceInfo.text = "Устройство находится в режиме восстановления. Для выхода используй перезагрузку устройства."
             return
         }
@@ -2180,6 +2214,7 @@ class MainActivity : Activity() {
         deviceSubtitle.text = "Получаю доступные характеристики через Lockdown…"
         deviceInfo.text = "Ожидаю ответ USBMux / Lockdown…"
         deviceSummary.text = "Устройство Apple обнаружено. Получаю доступные характеристики…\nЗащищённые сведения появятся после pairing и TLS."
+        renderDeviceFactsFromReport(deviceSummary.text.toString())
         setProbeEnabled(false)
 
         ioExecutor.execute {
@@ -2410,12 +2445,218 @@ class MainActivity : Activity() {
     }
 
 
+
+    private fun renderDeviceFactsFromReport(report: String) {
+        if (!::deviceFactsContainer.isInitialized) return
+        val dashboard = DeviceInfoDashboard.parse(report)
+        deviceFactsContainer.removeAllViews()
+
+        if (dashboard.fieldCount == 0) {
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(18), dp(24), dp(18), dp(24))
+                background = glassSurface(22, if (darkTheme) Color.rgb(52, 65, 104) else Color.rgb(238, 242, 255))
+            }
+            empty.addView(TextView(this).apply {
+                text = "◉"
+                textSize = 28f
+                gravity = Gravity.CENTER
+                setTextColor(if (darkTheme) Color.rgb(174, 193, 255) else Color.rgb(91, 112, 204))
+            })
+            empty.addView(TextView(this).apply {
+                text = "Данные iPhone появятся здесь"
+                textSize = 15f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(if (darkTheme) Color.rgb(239, 242, 255) else Color.rgb(39, 49, 78))
+                setPadding(0, dp(7), 0, dp(4))
+            })
+            empty.addView(TextView(this).apply {
+                text = "Разблокируй устройство и подтверди «Доверять этому компьютеру». Недоступные поля не будут заполнены догадками."
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setTextColor(if (darkTheme) Color.rgb(172, 183, 213) else Color.rgb(104, 113, 143))
+            })
+            deviceFactsContainer.addView(empty, matchWrap())
+            return
+        }
+
+        val allEntries = dashboard.sections.flatMap { it.entries }.associateBy { it.label }
+        val quickFacts = listOfNotNull(
+            allEntries["iOS"]?.let { DeviceInfoDashboard.Entry("Версия iOS", it.value) },
+            allEntries["Заряд"]?.let { DeviceInfoDashboard.Entry("Заряд батареи", it.value) },
+            allEntries["Состояние / максимальная ёмкость АКБ"]?.let { DeviceInfoDashboard.Entry("Состояние батареи", it.value) },
+            allEntries["Доступно данных"]?.let { DeviceInfoDashboard.Entry("Свободное место", it.value) }
+        )
+        if (quickFacts.isNotEmpty()) {
+            quickFacts.chunked(2).forEachIndexed { rowIndex, rowItems ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                rowItems.forEachIndexed { itemIndex, entry ->
+                    val tint = if ((rowIndex * 2 + itemIndex) % 2 == 0) {
+                        Color.rgb(70, 111, 226)
+                    } else {
+                        Color.rgb(134, 91, 210)
+                    }
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(13), dp(14), dp(13))
+                        background = glassSurface(18, tint)
+                        elevation = dp(2).toFloat()
+                        addView(TextView(this@MainActivity).apply {
+                            text = entry.label.uppercase()
+                            textSize = 9f
+                            letterSpacing = 0.08f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(if (darkTheme) Color.rgb(190, 204, 245) else Color.rgb(84, 99, 145))
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            text = entry.value
+                            textSize = 17f
+                            maxLines = 2
+                            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                            setTextColor(if (darkTheme) Color.WHITE else Color.rgb(35, 44, 76))
+                            setPadding(0, dp(5), 0, 0)
+                        })
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (itemIndex == 0) marginEnd = dp(5) else marginStart = dp(5)
+                    })
+                }
+                if (rowItems.size == 1) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                }
+                deviceFactsContainer.addView(row, matchWrap().apply {
+                    bottomMargin = dp(8)
+                })
+            }
+        }
+
+        val countLabel = TextView(this).apply {
+            text = "ПОЛУЧЕНО ПОЛЕЙ: ${dashboard.fieldCount}  ·  ПОКАЗАНО ПО ГРУППАМ"
+            textSize = 9f
+            letterSpacing = 0.08f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (darkTheme) Color.rgb(145, 159, 201) else Color.rgb(119, 130, 162))
+            setPadding(dp(3), dp(5), dp(3), dp(10))
+        }
+        deviceFactsContainer.addView(countLabel)
+
+        val sectionTints = listOf(
+            Color.rgb(76, 110, 211), Color.rgb(125, 91, 203),
+            Color.rgb(50, 145, 163), Color.rgb(65, 151, 119),
+            Color.rgb(197, 130, 65), Color.rgb(89, 122, 176)
+        )
+        dashboard.sections.forEachIndexed { sectionIndex, section ->
+            val accent = sectionTints[sectionIndex % sectionTints.size]
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(15), dp(15), dp(15), dp(15))
+                background = glassSurface(23, accent)
+                elevation = dp(3).toFloat()
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            heading.addView(TextView(this).apply {
+                text = (sectionIndex + 1).toString().padStart(2, '0')
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = rounded(accent, 12)
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(34))
+            })
+            val titleBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = section.title
+                    textSize = 16f
+                    typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                    setTextColor(if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(35, 43, 69))
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "${section.entries.size} параметров"
+                    textSize = 10f
+                    setTextColor(if (darkTheme) Color.rgb(167, 180, 214) else Color.rgb(113, 124, 153))
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            heading.addView(titleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(heading)
+            card.addView(View(this).apply {
+                setBackgroundColor(if (darkTheme) Color.argb(75, 186, 198, 232) else Color.argb(110, 125, 145, 194))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(13)
+                bottomMargin = dp(12)
+            })
+
+            section.entries.chunked(2).forEach { rowItems ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                rowItems.forEachIndexed { itemIndex, entry ->
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(11), dp(10), dp(11), dp(10))
+                        background = rounded(
+                            if (darkTheme) Color.argb(105, 20, 28, 54) else Color.argb(145, 255, 255, 255),
+                            15
+                        )
+                        addView(TextView(this@MainActivity).apply {
+                            text = entry.label
+                            textSize = 10f
+                            maxLines = 2
+                            setTextColor(if (darkTheme) Color.rgb(156, 169, 202) else Color.rgb(111, 121, 148))
+                        })
+                        addView(TextView(this@MainActivity).apply {
+                            text = entry.value
+                            textSize = 13f
+                            maxLines = 3
+                            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                            setTextColor(if (darkTheme) Color.rgb(241, 244, 255) else Color.rgb(40, 48, 73))
+                            setPadding(0, dp(4), 0, 0)
+                        })
+                    }
+                    val params = LinearLayout.LayoutParams(
+                        if (rowItems.size == 1) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        if (rowItems.size == 1) 0f else 1f
+                    ).apply {
+                        if (itemIndex == 0) marginEnd = if (rowItems.size == 1) 0 else dp(5)
+                        else marginStart = dp(5)
+                    }
+                    row.addView(cell, params)
+                }
+                card.addView(row, matchWrap().apply { bottomMargin = dp(7) })
+            }
+            deviceFactsContainer.addView(card, matchWrap().apply {
+                bottomMargin = dp(11)
+            })
+        }
+
+        deviceFactsContainer.addView(TextView(this).apply {
+            text = "Показываются только значения, которые действительно вернула iOS. IMEI, цвет, состояние Find My и сведения об аккумуляторе могут быть скрыты самой системой или не поддерживаться текущей Lockdown-сессией."
+            textSize = 11f
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(if (darkTheme) Color.rgb(145, 157, 189) else Color.rgb(119, 128, 153))
+            setPadding(dp(3), dp(2), dp(3), dp(4))
+        }, matchWrap())
+    }
+
+
     private fun safeRenderDeviceSummary(result: String) {
         try {
             renderDeviceSummary(result)
         } catch (error: Exception) {
             deviceTitle.text = "Устройство Apple обнаружено"
             deviceSummary.text = "Не удалось обработать ответ iPhone. USB-соединение не закрыто.\nПричина: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
+            renderDeviceFactsFromReport(deviceSummary.text.toString())
             deviceInfo.text = "Ошибка обработки ответа Lockdown. Полный ответ оставлен в журнале ниже.\n\n$result"
             status.text = "Ошибка чтения характеристик · смотри журнал"
         }
@@ -2673,6 +2914,7 @@ class MainActivity : Activity() {
                 )
             append("\n\n«Не получено» означает, что iOS не вернула поле в текущем сеансе; это не доказывает отсутствие функции или блокировки.")
         }
+        renderDeviceFactsFromReport(deviceSummary.text.toString())
     }
 
     private fun checkRootDiagnostics() {

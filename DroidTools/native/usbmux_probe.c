@@ -1437,7 +1437,11 @@ static int lockdown_tls_probe_known_values(mbedtls_ssl_context *ssl, size_t *out
         "BluetoothAddress", "EthernetAddress", "TelephonyCapability",
         "ActivationState", "FMMEnabled", "PasswordProtected",
         "TotalDataCapacity", "TotalDataAvailable", "UniqueDeviceID",
-        "ProductVersion"
+        "ProductVersion", "TotalDiskCapacity", "TotalDiskAvailable",
+        "DeviceCapacity", "AvailableCapacity", "BatteryPercent",
+        "BatteryVoltage", "BatteryTemperature", "BatterySerialNumber",
+        "BatteryManufactureDate", "CarrierBundleVersion", "CarrierBundleIdentifier",
+        "SIMStatus", "SIMTrayStatus", "InternationalMobileEquipmentIdentity3"
     };
     const size_t total = sizeof(keys) / sizeof(keys[0]);
     if (out_total) *out_total = total;
