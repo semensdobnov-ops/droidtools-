@@ -282,14 +282,12 @@ class MainActivity : Activity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(20), dp(20), dp(20))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.argb(232, 83, 111, 190), Color.argb(205, 107, 81, 174), Color.argb(220, 49, 87, 151))
-                else intArrayOf(Color.argb(230, 91, 132, 235), Color.argb(208, 146, 117, 224), Color.argb(220, 96, 148, 225))
-            ).apply {
+            background = GradientDrawable().apply {
+                setColor(if (darkTheme) Color.rgb(47, 52, 72) else Color.rgb(221, 228, 250))
                 cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), Color.argb(210, 255, 255, 255))
+                setStroke(dp(1), if (darkTheme) Color.rgb(79, 87, 115) else Color.rgb(205, 214, 240))
             }
-            elevation = dp(12).toFloat()
+            elevation = dp(2).toFloat()
         }
         val heroTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heroDevicePhoto = ImageView(this).apply {
