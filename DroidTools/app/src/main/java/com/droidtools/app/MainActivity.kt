@@ -1247,6 +1247,10 @@ class MainActivity : Activity() {
     private fun beginIpaSigning() {
         val ipa = lastImportedIpaFile
         val udid = lastDeviceUdid
+        if (lastProductType?.startsWith("iPhone") != true) {
+            ipaSigningStatusView?.text = "Подписание разрешено только для подключённого iPhone. iPad и другие устройства DroidTools не использует."
+            return
+        }
         if (!appleSigningSessionReady) {
             ipaSigningStatusView?.text = "Сначала войди в Apple ID и подтверди 2FA."
             return
@@ -1290,7 +1294,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateIpaSignButton() {
-        val ready = appleSigningSessionReady &&
+        val ready = lastProductType?.startsWith("iPhone") == true &&
+            appleSigningSessionReady &&
             !appleSigningBusy &&
             lastImportedIpaFile?.isFile == true &&
             !lastDeviceUdid.isNullOrBlank()
