@@ -1757,8 +1757,8 @@ class MainActivity : Activity() {
         val knownFiles = mapOf(
             "iPhone14,2" to "IPhone_13_Pro.jpg",
             "iPhone14,3" to "Apple_iPhone_13_Pro_and_13_Pro_Max.jpg",
-            "iPad13,18" to "IPad_10.png",
-            "iPad13,19" to "IPad_10.png"
+            "iPad13,18" to "Ipadtenthgen.jpg",
+            "iPad13,19" to "Ipadtenthgen.jpg"
         )
         val known = knownFiles[productType]
         if (known != null) {
@@ -2481,10 +2481,29 @@ class MainActivity : Activity() {
                         }
                     }
 
+                    val pairingLiveLines = StringBuilder()
                     val pairingResult = runNativeUsbMuxProbe(
                         device,
                         prepared.pairRecordXml,
-                        prepared.tlsCredentialsPem
+                        prepared.tlsCredentialsPem,
+                        onOutputLine = { line ->
+                            val snapshot = synchronized(pairingLiveLines) {
+                                if (pairingLiveLines.isNotEmpty()) pairingLiveLines.append('\\n')
+                                pairingLiveLines.append(line)
+                                pairingLiveLines.toString()
+                            }
+                            runOnUiThread {
+                                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                                    deviceInfo.text = "Проверка PairRecord / StartSession / TLS выполняется…\\n\\n$result\\n\\nPAIRING / TLS LIVE LOG\\n$snapshot"
+                                    when {
+                                        line.startsWith("LOCKDOWN_TLS_HANDSHAKE_OK") ->
+                                            status.text = "Защищённый TLS-канал установлен"
+                                        line.startsWith("LOCKDOWN_TLS_HANDSHAKE_FAILED") ->
+                                            status.text = "TLS не установлен · причина записана в журнал"
+                                    }
+                                }
+                            }
+                        }
                     )
                     secureSessionReady = pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
                     result += "\nPAIRING_ATTEMPT_BEGIN\n" + pairingResult + "\nPAIRING_ATTEMPT_END"
