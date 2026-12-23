@@ -2488,13 +2488,13 @@ class MainActivity : Activity() {
                         prepared.tlsCredentialsPem,
                         onOutputLine = { line ->
                             val snapshot = synchronized(pairingLiveLines) {
-                                if (pairingLiveLines.isNotEmpty()) pairingLiveLines.append('\\n')
+                                if (pairingLiveLines.isNotEmpty()) pairingLiveLines.append('\n')
                                 pairingLiveLines.append(line)
                                 pairingLiveLines.toString()
                             }
                             runOnUiThread {
                                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                                    deviceInfo.text = "Проверка PairRecord / StartSession / TLS выполняется…\\n\\n$result\\n\\nPAIRING / TLS LIVE LOG\\n$snapshot"
+                                    deviceInfo.text = "Проверка PairRecord / StartSession / TLS выполняется…\n\n$result\n\nPAIRING / TLS LIVE LOG\n$snapshot"
                                     when {
                                         line.startsWith("LOCKDOWN_TLS_HANDSHAKE_OK") ->
                                             status.text = "Защищённый TLS-канал установлен"
