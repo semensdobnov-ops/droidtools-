@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.48 — exact model photos and persistent USB journal
+# [release] DroidTools 0.11.49 — exact model photos and persistent USB journal
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -97,7 +97,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.48-Signed-APK
+          name: DroidTools-0.11.49-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -105,10 +105,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.48-preview.{0}', github.run_number) || 'v0.11.48' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.48 Preview {0}', github.run_number) || 'DroidTools 0.11.48' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.49-preview.{0}', github.run_number) || 'v0.11.49' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.49 Preview {0}', github.run_number) || 'DroidTools 0.11.49' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.48: loads a real Wikimedia Commons photo by the exact Lockdown ProductType, with dedicated iPhone 13 Pro and iPad 10 image entries and a title-filtered Commons lookup for other models. No photo is shown when no Apple device is connected, and a mismatched model icon is never substituted. Fixes a 1.5-second USB polling bug that overwrote the technical journal with the static USB interface descriptor list; the report now remains visible after native Lockdown/TLS diagnostics. Streams PairRecord, StartSession and TLS result lines into the journal while the second native probe is running. Retains TLS-gated device controls. No firmware, iOS settings, files, or user data are changed by the diagnostic flow."
+          body: "DroidTools 0.11.49: fixes USBMux v2 transmit packet-ID sequencing across Lockdown and TLS. Every outgoing request and each ACK for a received TCP segment now consumes the next unique USBMux packet ID, including multi-segment responses. The same live cursor is carried through QueryType, basic identity, DevicePublicKey, StartSession, Pair, and the TLS session, preventing duplicate ACK IDs that caused iOS to report a duplicate packet and close the TLS connection. Adds safe packet-ID/TCP-sequence diagnostics for TLS transmit and ACK frames. Retains TLS-gated device controls; this diagnostic flow does not alter iOS, firmware, or user data."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
