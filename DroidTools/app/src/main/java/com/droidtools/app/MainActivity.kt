@@ -545,7 +545,7 @@ class MainActivity : Activity() {
         val emailField = EditText(this).apply {
             hint = "Apple ID (электронная почта)"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            singleLine = true
+            isSingleLine = true
             textSize = 14f
             setTextColor(ink)
             setHintTextColor(muted)
@@ -559,7 +559,7 @@ class MainActivity : Activity() {
         val passwordField = EditText(this).apply {
             hint = "Пароль Apple ID"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            isSingleLine = true
             textSize = 14f
             setTextColor(ink)
             setHintTextColor(muted)
@@ -599,7 +599,7 @@ class MainActivity : Activity() {
         val codeField = EditText(this).apply {
             hint = "Код подтверждения · 6 цифр"
             inputType = InputType.TYPE_CLASS_NUMBER
-            singleLine = true
+            isSingleLine = true
             filters = arrayOf(InputFilter.LengthFilter(6))
             textSize = 18f
             setTextColor(ink)
