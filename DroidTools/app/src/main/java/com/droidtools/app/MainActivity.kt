@@ -46,7 +46,7 @@ class MainActivity : Activity() {
     private lateinit var heroDeviceLabel: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
-    private var logExpanded = false
+    private var logExpanded = true
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
     private var permissionRequestDeviceId: Int? = null
@@ -390,10 +390,10 @@ class MainActivity : Activity() {
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextIsSelectable(true)
         }
-        deviceInfo.maxLines = 8
+        deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 8
         infoCard.addView(deviceInfo, matchWrap())
         logToggle = Button(this).apply {
-            text = "Показать полный журнал  ↓"
+            text = if (logExpanded) "Свернуть технический журнал  ↑" else "Показать полный журнал  ↓"
             textSize = 12f
             isAllCaps = false
             gravity = Gravity.CENTER
@@ -403,8 +403,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
             setOnClickListener {
                 logExpanded = !logExpanded
-                deviceInfo.maxLines = if (logExpanded) 2000 else 8
-                text = if (logExpanded) "Свернуть журнал  ↑" else "Показать полный журнал  ↓"
+                deviceInfo.maxLines = if (logExpanded) Int.MAX_VALUE else 8
+                text = if (logExpanded) "Свернуть технический журнал  ↑" else "Показать полный журнал  ↓"
             }
         }
         infoCard.addView(logToggle, matchWrap())

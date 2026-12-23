@@ -1417,8 +1417,11 @@ static int lockdown_tls_get_value(mbedtls_ssl_context *ssl, const char *key) {
     return 1;
 }
 
-static int lockdown_tls_probe_known_values(mbedtls_ssl_context *ssl) {
+static int lockdown_tls_probe_known_values(mbedtls_ssl_context *ssl, size_t *out_total) {
     static const char *keys[] = {
+        "DeviceName", "DeviceClass", "ProductName", "ProductType", "BuildVersion",
+        "HardwareModel", "HardwarePlatform", "ModelNumber", "RegionInfo",
+        "BoardId", "ChipID", "UniqueChipID", "CPUArchitecture", "ProductionSOC", "HasSiDP",
         "SerialNumber", "InternationalMobileEquipmentIdentity",
         "InternationalMobileEquipmentIdentity2", "MobileEquipmentIdentifier", "MEID",
         "DeviceColor", "DeviceRGBColor", "DeviceColorMapPolicy",
@@ -1436,12 +1439,14 @@ static int lockdown_tls_probe_known_values(mbedtls_ssl_context *ssl) {
         "TotalDataCapacity", "TotalDataAvailable", "UniqueDeviceID",
         "ProductVersion"
     };
+    const size_t total = sizeof(keys) / sizeof(keys[0]);
+    if (out_total) *out_total = total;
     int successes = 0;
-    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+    for (size_t i = 0; i < total; ++i) {
         if (lockdown_tls_get_value(ssl, keys[i]) == 0) successes++;
     }
     fprintf(stdout, "LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=%d total=%zu\n",
-            successes, sizeof(keys) / sizeof(keys[0]));
+            successes, total);
     return successes;
 }
 
@@ -2826,10 +2831,13 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     fprintf(stdout,
                             "LOCKDOWN_TLS_SESSION_INFO_RESULT all=%d battery=%d storage=%d\n",
                             tls_all_rc, tls_battery_rc, tls_storage_rc);
-                    int tls_probe_success = lockdown_tls_probe_known_values(&tls_session.ssl);
+                    size_t tls_probe_total = 0;
+                    int tls_probe_success = lockdown_tls_probe_known_values(
+                        &tls_session.ssl, &tls_probe_total
+                    );
                     fprintf(stdout,
-                            "LOCKDOWN_TLS_PROBE_COMPLETE success=%d total=45\n",
-                            tls_probe_success);
+                            "LOCKDOWN_TLS_PROBE_COMPLETE success=%d total=%zu\n",
+                            tls_probe_success, tls_probe_total);
                     next_packet_id = tls_session.transport.next_mux_packet_id;
                     (void)mbedtls_ssl_close_notify(&tls_session.ssl);
                 } else {
