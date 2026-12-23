@@ -446,40 +446,51 @@ class MainActivity : Activity() {
 
         val powerHeading = sectionTitle("Питание и режимы", "DEVICE CONTROL")
         page.addView(powerHeading)
-        page.addView(actionButton("Управление устройством  ·  Выключить / Перезагрузить / Recovery / DFU", false).apply {
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Управление iPhone / iPad")
-                    .setItems(arrayOf(
-                        "Перезагрузить устройство",
-                        "Выключить устройство",
-                        "Перевести в Recovery",
-                        "DFU · пошагово кнопками"
-                    )) { _, which ->
-                        when (which) {
-                            0 -> confirmDeviceAction(
-                                "Перезагрузить устройство?",
-                                "iPhone или iPad будет перезапущен. USB-соединение временно прервётся.",
-                                "restart"
-                            )
-                            1 -> confirmDeviceAction(
-                                "Выключить устройство?",
-                                "iPhone или iPad полностью выключится. Для включения нажми боковую или верхнюю кнопку.",
-                                "shutdown"
-                            )
-                            2 -> confirmDeviceAction(
-                                "Перевести в режим восстановления?",
-                                "Устройство перезапустится в Recovery. Это действие само по себе не стирает данные.",
-                                "recovery"
-                            )
-                            3 -> showDfuInstructions()
-                        }
+        val controlRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun controlButton(label: String, action: String): Button =
+            actionButton(label, false).apply {
+                setOnClickListener {
+                    when (action) {
+                        "restart" -> confirmDeviceAction(
+                            "Перезагрузить iPhone?",
+                            "iPhone будет перезапущен. USB-соединение временно прервётся.",
+                            "restart"
+                        )
+                        "shutdown" -> confirmDeviceAction(
+                            "Выключить iPhone?",
+                            "iPhone полностью выключится. Для включения понадобится боковая кнопка.",
+                            "shutdown"
+                        )
+                        "recovery" -> confirmDeviceAction(
+                            "Перевести iPhone в Recovery?",
+                            "iPhone перезапустится в режим восстановления. Сам переход не стирает данные. Не выбирай Restore/Восстановить в Finder или iTunes.",
+                            "recovery"
+                        )
+                        "dfu" -> showDfuInstructions()
                     }
-                    .setNegativeButton("Отмена", null)
-                    .show()
+                }
             }
-        }, spacedButtonParams())
-
+        fun addControlRow(first: Pair<String, String>, second: Pair<String, String>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(controlButton(first.first, first.second),
+                LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginEnd = dp(6) })
+            row.addView(controlButton(second.first, second.second),
+                LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(6) })
+            controlRows.addView(row, matchWrap().apply { topMargin = dp(9) })
+        }
+        addControlRow("Перезагрузить" to "restart", "Выключить" to "shutdown")
+        addControlRow("Recovery" to "recovery", "DFU" to "dfu")
+        page.addView(controlRows, matchWrap())
+        page.addView(TextView(this).apply {
+            text = "Перезагрузка и выключение выполняются через Apple diagnostics relay после подтверждения доверия. DFU включается только физическими кнопками."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(dp(7), dp(8), dp(7), 0)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        }, matchWrap())
         page.addView(actionButton("Проверить Root / KernelSU", false).apply { setOnClickListener { checkRootDiagnostics() } }, spacedButtonParams())
         page.addView(TextView(this).apply {
             text = "DROIDTOOLS " + packageManager.getPackageInfo(packageName, 0).versionName + "  ·  DEVICE TOOLS\nПроверка usbmux VERSION. TCP-over-USB и Lockdown — следующие этапы."
