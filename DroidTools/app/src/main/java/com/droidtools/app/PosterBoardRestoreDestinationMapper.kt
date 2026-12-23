@@ -72,8 +72,10 @@ internal object PosterBoardRestoreDestinationMapper {
         val notes = mutableListOf<String>()
         val version = parseVersion(productVersion)
         if (version != null &&
-            version >= (18 to 7) && version < (26 to 0) &&
-            (version.first > 18 || version.second >= 5)
+            version.first >= 18 && version.first < 26 &&
+            (version.first > 18 ||
+                version.second > 7 ||
+                (version.second == 7 && version.third >= 5))
         ) {
             blockers += "iOS $productVersion находится в диапазоне, где известный Nugget restore-метод исправлен (18.7.5–25.x); передача на устройство заблокирована."
         }
@@ -315,11 +317,14 @@ internal object PosterBoardRestoreDestinationMapper {
             name.endsWith("Wallpaper.plist")
     }
 
-    private fun parseVersion(value: String): Pair<Int, Int>? {
-        val match = Regex("""^\s*(\d+)\.(\d+)(?:\.\d+)?\s*$""").matchEntire(value)
+    private fun parseVersion(value: String): Triple<Int, Int, Int>? {
+        val match = Regex("""^\s*(\d+)\.(\d+)(?:\.(\d+))?\s*$""").matchEntire(value)
             ?: return null
-        return (match.groupValues[1].toIntOrNull() ?: return null) to
-            (match.groupValues[2].toIntOrNull() ?: return null)
+        return Triple(
+            match.groupValues[1].toIntOrNull() ?: return null,
+            match.groupValues[2].toIntOrNull() ?: return null,
+            match.groupValues[3].takeIf { it.isNotBlank() }?.toIntOrNull() ?: 0
+        )
     }
 
     private fun safePath(value: String): Boolean {
