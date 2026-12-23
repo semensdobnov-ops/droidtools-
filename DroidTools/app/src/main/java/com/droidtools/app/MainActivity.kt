@@ -68,7 +68,7 @@ class MainActivity : Activity() {
     private var infoProbeInProgress = false
     private var darkTheme = false
     private val devicePhotoTargets = mutableListOf<ImageView>()
-    private var secureSessionReady = false
+    @Volatile private var secureSessionReady = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
     private var posterBoardPackageStatus: TextView? = null
@@ -1140,17 +1140,17 @@ class MainActivity : Activity() {
         ) }
         val preview = buildString {
             append("Файлов в пакете: ").append(files.size)
-            append("\\nДескрипторных файлов: ").append(descriptors.size)
-            append("\\nБаза PosterBoard в архиве: ").append(if (databaseFiles.isEmpty()) "нет" else "есть")
-            append("\\n\\nПЕРВЫЕ ФАЙЛЫ")
+            append("\nДескрипторных файлов: ").append(descriptors.size)
+            append("\nБаза PosterBoard в архиве: ").append(if (databaseFiles.isEmpty()) "нет" else "есть")
+            append("\n\nПЕРВЫЕ ФАЙЛЫ")
             files.take(100).forEach { (name, size) ->
-                append("\\n• ").append(name).append(" · ").append(size).append(" Б")
+                append("\n• ").append(name).append(" · ").append(size).append(" Б")
             }
-            if (files.size > 100) append("\\n… и ещё ").append(files.size - 100).append(" файлов")
+            if (files.size > 100) append("\n… и ещё ").append(files.size - 100).append(" файлов")
             if (databaseFiles.isNotEmpty()) {
-                append("\\n\\nВНИМАНИЕ: архив содержит базу PosterBoard. Автоматически заменять её нельзя.")
+                append("\n\nВНИМАНИЕ: архив содержит базу PosterBoard. Автоматически заменять её нельзя.")
             }
-            append("\\n\\nЭто только просмотр локального пакета. iPhone не изменялся.")
+            append("\n\nЭто только просмотр локального пакета. iPhone не изменялся.")
         }
         AlertDialog.Builder(this)
             .setTitle("Файлы · " + item.fileName)
@@ -1173,24 +1173,24 @@ class MainActivity : Activity() {
         }
         val report = buildString {
             append("Пакет: ").append(item.fileName)
-            append("\\nФайлов проверено: ").append(result.fileCount)
-            append("\\nОбщий размер: ").append(result.totalBytes).append(" байт")
-            append("\\nSHA-256: вычислен для каждого распознанного файла")
-            append("\\nДескрипторов: ").append(result.descriptorIds.size)
-            append("\\nContainer: ").append(if (result.hasContainer) "найден" else "не найден")
-            append("\\nБаза PosterBoard: ").append(if (result.containsDatabase) "найдена — заблокирована" else "не найдена")
-            append("\\n\\n")
+            append("\nФайлов проверено: ").append(result.fileCount)
+            append("\nОбщий размер: ").append(result.totalBytes).append(" байт")
+            append("\nSHA-256: вычислен для каждого распознанного файла")
+            append("\nДескрипторов: ").append(result.descriptorIds.size)
+            append("\nContainer: ").append(if (result.hasContainer) "найден" else "не найден")
+            append("\nБаза PosterBoard: ").append(if (result.containsDatabase) "найдена — заблокирована" else "не найдена")
+            append("\n\n")
             if (result.blockers.isEmpty()) {
                 append("Структурная проверка пройдена. Это ещё не означает, что пакет совместим с iOS или готов к отправке на устройство.")
             } else {
                 append("ПОДГОТОВКА ЗАБЛОКИРОВАНА")
-                result.blockers.forEach { append("\\n• ").append(it) }
+                result.blockers.forEach { append("\n• ").append(it) }
             }
             if (result.notes.isNotEmpty()) {
-                append("\\n\\nПРИМЕЧАНИЯ")
-                result.notes.forEach { append("\\n• ").append(it) }
+                append("\n\nПРИМЕЧАНИЯ")
+                result.notes.forEach { append("\n• ").append(it) }
             }
-            append("\\n\\niPhone не подключался и не изменялся.")
+            append("\n\niPhone не подключался и не изменялся.")
         }
         AlertDialog.Builder(this)
             .setTitle("Проверка подготовки")
@@ -2275,13 +2275,13 @@ class MainActivity : Activity() {
                     action = "prepare",
                     onOutputLine = { line ->
                         val snapshot = synchronized(liveIdentityLines) {
-                            if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\\n')
+                            if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\n')
                             liveIdentityLines.append(line)
                             liveIdentityLines.toString()
                         }
                         runOnUiThread {
                             if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                                deviceInfo.text = "Нативная диагностика выполняется · строки добавляются по мере поступления\\n\\n$snapshot"
+                                deviceInfo.text = "Нативная диагностика выполняется · строки добавляются по мере поступления\n\n$snapshot"
                                 if (line.startsWith("LOCKDOWN_GETVALUE key=ProductType value=") ||
                                     line.startsWith("LOCKDOWN_GETVALUE key=ProductVersion value=")) {
                                     renderDeviceSummary(snapshot)
