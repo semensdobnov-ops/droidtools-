@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.45 — Pixel Material You dashboard and device photo
+# [release] DroidTools 0.11.46 — truthful device placeholder and live USBMux diagnostics
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -97,7 +97,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.45-Signed-APK
+          name: DroidTools-0.11.46-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -105,10 +105,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.45-preview.{0}', github.run_number) || 'v0.11.45' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.45 Preview {0}', github.run_number) || 'DroidTools 0.11.45' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.46-preview.{0}', github.run_number) || 'v0.11.46' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.46 Preview {0}', github.run_number) || 'DroidTools 0.11.46' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.45: refreshes the 3uTools device dashboard with a Google Pixel-inspired Material You visual system, using calmer tonal surfaces, rounded cards, clearer contrast and consistent light/dark theme colors. Fixes the header layout so the theme switch remains inside the DroidTools header on narrow screens. Adds an iPhone SE product photo sourced from Wikimedia Commons, loaded asynchronously with a visible CC BY-SA 4.0 attribution; if the network is unavailable the dashboard remains usable. Existing read-only Lockdown data groups remain: model and OS identity, hardware identifiers, appearance, battery, carrier/SIM/network, storage, security, and pairing/session/TLS status. Extended values still depend on iOS accepting the authenticated Lockdown/TLS requests; the app must show the actual TLS and query result rather than fabricate fields. No firmware, iOS settings, files, or user data are changed."
+          body: "DroidTools 0.11.46: removes the fixed iPhone SE product photo and shows a device icon only after Lockdown identifies the connected ProductType; no model image is shown when no Apple device is connected. Streams every native USBMux/Lockdown diagnostic line into the technical journal and adds explicit native probe start/exit markers so USB transport failures are visible. Reboot, shutdown and Recovery requests are blocked unless the current connection has a confirmed Lockdown TLS handshake. No firmware, iOS settings, files, or user data are changed by the diagnostic flow."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
