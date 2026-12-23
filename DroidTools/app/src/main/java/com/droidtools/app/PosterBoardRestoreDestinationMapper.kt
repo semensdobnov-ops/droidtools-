@@ -71,6 +71,12 @@ internal object PosterBoardRestoreDestinationMapper {
         val blockers = plan.blockers.filterNot { it == MAPPING_BLOCKER }.toMutableList()
         val notes = mutableListOf<String>()
         val version = parseVersion(productVersion)
+        if (version != null &&
+            version >= (18 to 7) && version < (26 to 0) &&
+            (version.first > 18 || version.second >= 5)
+        ) {
+            blockers += "iOS $productVersion находится в диапазоне, где известный Nugget restore-метод исправлен (18.7.5–25.x); передача на устройство заблокирована."
+        }
         val structureVersion = when {
             version == null -> {
                 blockers += "Не удалось разобрать версию iOS: $productVersion"
