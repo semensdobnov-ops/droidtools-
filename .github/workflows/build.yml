@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.51 — native Apple ID 2FA and Personal Team IPA signing
+# [release] DroidTools 0.11.53 — native Apple ID 2FA and Personal Team IPA signing
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -36,11 +36,13 @@ jobs:
       - name: Build native Apple signing bridge
         run: |
           TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
-          echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
-          echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
           cargo test --manifest-path DroidTools/native/apple-bridge/Cargo.toml
-          cargo build --manifest-path DroidTools/native/apple-bridge/Cargo.toml --release --target aarch64-linux-android
+          env \
+            "CC_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android26-clang" \
+            "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android26-clang" \
+            "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" \
+            cargo build --manifest-path DroidTools/native/apple-bridge/Cargo.toml --release --target aarch64-linux-android
           mkdir -p DroidTools/app/src/main/jniLibs/arm64-v8a
           cp DroidTools/native/apple-bridge/target/aarch64-linux-android/release/droidtools-apple-bridge DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
           chmod 755 DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
