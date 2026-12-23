@@ -23,7 +23,7 @@ class PosterBoardRestorePayloadBuilderTest {
             val plan = makePlan("descriptor/old/Wallpaper.plist", original)
             val mapping = PosterBoardRestoreDestinationMapper.map(
                 plan,
-                "18.7.8",
+                "18.7.4",
                 uuidFactory = { "00000000-0000-4000-8000-000000000001" },
                 wallpaperIdFactory = { 12345 }
             )
@@ -51,7 +51,7 @@ class PosterBoardRestorePayloadBuilderTest {
             source.writeBytes(byteArrayOf(3, 2, 1))
             val mapping = PosterBoardRestoreDestinationMapper.map(
                 plan,
-                "18.7.8",
+                "18.7.4",
                 uuidFactory = { "00000000-0000-4000-8000-000000000001" },
                 wallpaperIdFactory = { 12345 }
             )
