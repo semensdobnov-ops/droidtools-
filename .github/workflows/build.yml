@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.49 — monotonic USBMux packet ID fix (final rebuild)
+# [release] DroidTools 0.11.50 — free Apple ID IPA signing foundation
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -97,7 +97,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.49-Signed-APK
+          name: DroidTools-0.11.50-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -105,10 +105,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.49-preview.{0}', github.run_number) || 'v0.11.49' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.49 Preview {0}', github.run_number) || 'DroidTools 0.11.49' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.50-preview.{0}', github.run_number) || 'v0.11.50' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.50 Preview {0}', github.run_number) || 'DroidTools 0.11.50' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.49: fixes USBMux v2 transmit packet-ID sequencing across Lockdown and TLS. Every outgoing request and each ACK for a received TCP segment now consumes the next unique USBMux packet ID, including multi-segment responses. The same live cursor is carried through QueryType, basic identity, DevicePublicKey, StartSession, Pair, and the TLS session, preventing duplicate ACK IDs that caused iOS to report a duplicate packet and close the TLS connection. Adds safe packet-ID/TCP-sequence diagnostics for TLS transmit and ACK frames. Retains TLS-gated device controls; this diagnostic flow does not alter iOS, firmware, or user data."
+          body: "DroidTools 0.11.50: adds the first free Apple ID signing foundation. Imports IPA files into app-private storage and performs bounded, read-only ZIP and Info.plist inspection, reporting Bundle ID, app version, minimum iOS, extensions, and the presence of embedded.mobileprovision and CodeResources. This stage does not yet authenticate to Apple, generate certificates/provisioning profiles, sign or install apps; no Apple ID password is requested or stored. The previous USBMux packet-ID sequencing fix is retained. No iOS settings, firmware, or user data are changed."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true

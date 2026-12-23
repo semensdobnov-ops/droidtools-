@@ -39,7 +39,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108 }
+    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108; private const val REQUEST_IPA_SIGNING = 4109 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
@@ -76,6 +76,9 @@ class MainActivity : Activity() {
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
     private var posterBoardPackageStatus: TextView? = null
+    private var ipaSigningStatusView: TextView? = null
+    private var lastImportedIpaFile: File? = null
+    private var lastIpaStatusText: String = "IPA-файл ещё не выбран."
     private var operationDialog: AlertDialog? = null
     private var operationMessage: TextView? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -501,6 +504,53 @@ class MainActivity : Activity() {
         }
         page.addView(probeButton, spacedButtonParams())
 
+        page.addView(sectionTitle("Подпись iOS-приложений", "FREE APPLE ID SIGNING"))
+        val signingCard = panel()
+        signingCard.addView(TextView(this).apply {
+            text = "Бесплатная подпись IPA"
+            textSize = 17f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+        })
+        signingCard.addView(TextView(this).apply {
+            text = "Подготовка к переподписи приложений собственным Apple ID. Для бесплатной Personal Team профиль подписи действует 7 дней; затем приложение нужно подписать и установить заново."
+            textSize = 12f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(7), 0, dp(12))
+        })
+        val ipaStatus = TextView(this).apply {
+            text = lastIpaStatusText
+            textSize = 12f
+            setTextColor(if (darkTheme) Color.rgb(195, 205, 235) else Color.rgb(69, 76, 105))
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(if (darkTheme) Color.rgb(48, 51, 66) else Color.rgb(241, 242, 249), 15)
+        }
+        ipaSigningStatusView = ipaStatus
+        signingCard.addView(ipaStatus, matchWrap())
+        signingCard.addView(actionButton("Выбрать IPA для анализа", true).apply {
+            setOnClickListener {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "application/octet-stream",
+                        "application/zip",
+                        "application/x-zip-compressed"
+                    ))
+                }
+                startActivityForResult(picker, REQUEST_IPA_SIGNING)
+            }
+        }, spacedButtonParams())
+        signingCard.addView(TextView(this).apply {
+            text = "Этап 1: импорт и проверка IPA. Авторизация Apple ID, код 2FA, выпуск сертификата и профиля, переподпись и установка будут добавлены следующим этапом. Пароль Apple ID сейчас не запрашивается и не сохраняется."
+            textSize = 11f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(4), dp(10), dp(4), 0)
+        })
+        page.addView(signingCard, matchWrap())
+
         val powerHeading = sectionTitle("Питание и режимы", "DEVICE CONTROL")
         page.addView(powerHeading)
         val controlRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -906,6 +956,45 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        if (requestCode == REQUEST_IPA_SIGNING) {
+            val displayName = try {
+                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
+                }
+            } catch (_: Exception) {
+                null
+            } ?: "imported.ipa"
+            lastIpaStatusText = "Импортирую и проверяю " + displayName + "…"
+            ipaSigningStatusView?.text = lastIpaStatusText
+            ioExecutor.execute {
+                var importedFile: File? = null
+                try {
+                    val savedFile = copyIpaToPrivateStorage(uri, displayName)
+                    importedFile = savedFile
+                    val info = IpaPackageInspector.inspect(savedFile, displayName)
+                    runOnUiThread {
+                        lastImportedIpaFile = savedFile
+                        lastIpaStatusText = "Файл проверен: " + info.displayName +
+                            "\nBundle ID: " + info.bundleId +
+                            "\nВерсия: " + info.version +
+                            "\nПрофиль: " + (if (info.hasProvisioningProfile) "найден" else "не найден") +
+                            "\nПодпись: " + (if (info.appearsSigned) "файлы подписи обнаружены" else "не подтверждена")
+                        ipaSigningStatusView?.text = lastIpaStatusText
+                        showIpaInspection(info)
+                    }
+                } catch (error: Exception) {
+                    importedFile?.delete()
+                    runOnUiThread {
+                        lastImportedIpaFile = null
+                        lastIpaStatusText = "Не удалось импортировать IPA: " +
+                            (error.message ?: error.javaClass.simpleName)
+                        ipaSigningStatusView?.text = lastIpaStatusText
+                    }
+                }
+            }
+            return
+        }
         if (requestCode == REQUEST_BACKUP_MANIFEST) {
             ioExecutor.execute {
                 val result = try {
@@ -953,6 +1042,75 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun copyIpaToPrivateStorage(uri: Uri, displayName: String): File {
+        val root = File(filesDir, "apple-signing/imports")
+        check(root.exists() || root.mkdirs()) {
+            "Не удалось создать локальную папку импорта IPA."
+        }
+        val cleanName = displayName.substringAfterLast('/')
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(80)
+            .ifBlank { "imported.ipa" }
+        val ipaName = if (cleanName.endsWith(".ipa", ignoreCase = true)) cleanName else cleanName + ".ipa"
+        val destination = File(root, System.currentTimeMillis().toString() + "-" + ipaName)
+        val temporary = File(root, destination.name + ".part")
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        total += count.toLong()
+                        require(total <= IpaPackageInspector.MAX_ARCHIVE_BYTES) {
+                            "Размер IPA превышает безопасный лимит 2 ГБ."
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: throw IllegalStateException("Не удалось открыть выбранный IPA-файл.")
+            check(temporary.renameTo(destination)) {
+                "Не удалось сохранить IPA во внутреннем хранилище."
+            }
+            return destination
+        } catch (error: Exception) {
+            temporary.delete()
+            destination.delete()
+            throw error
+        }
+    }
+
+    private fun showIpaInspection(info: IpaPackageInspector.AppInfo) {
+        val message = buildString {
+            append("Приложение: ").append(info.displayName)
+            append("\nBundle ID: ").append(info.bundleId)
+            append("\nВерсия: ").append(info.version)
+            append("\nBuild: ").append(info.build)
+            append("\nМинимальная iOS: ").append(info.minimumIosVersion)
+            append("\nПлатформа: ").append(info.platformName)
+            append("\nРасширений: ").append(info.extensionCount)
+            append("\nProvisioning profile: ")
+                .append(if (info.hasProvisioningProfile) "найден" else "не найден")
+            append("\nCodeResources: ")
+                .append(if (info.hasCodeResources) "найден" else "не найден")
+            append("\n\n")
+            append(if (info.appearsSigned) {
+                "В архиве обнаружены основные файлы подписи. Это предварительная проверка структуры, не криптографическая проверка сертификата."
+            } else {
+                "Архив не содержит полного набора ожидаемых файлов подписи. Его можно подготовить к переподписи после подключения Apple ID."
+            })
+            append("\n\nФайл сохранён только во внутренней папке DroidTools. На Apple-серверы он не отправлялся, iPhone не изменялся.")
+            append("\n\nПодпись и установка пока выключены: сначала добавляется защищённая авторизация Apple ID и выпуск персонального профиля.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Проверка IPA завершена")
+            .setMessage(message)
+            .setPositiveButton("Понятно", null)
+            .show()
+    }
 
     private data class RemotePosterWallpaper(
         val name: String,
