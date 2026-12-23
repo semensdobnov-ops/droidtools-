@@ -67,8 +67,8 @@ class MainActivity : Activity() {
     // Accessed only from the Android main thread.
     private var infoProbeInProgress = false
     private var darkTheme = false
-    private var devicePhotoBitmap: android.graphics.Bitmap? = null
-    private var devicePhotoLoading = false
+    private val devicePhotoTargets = mutableListOf<ImageView>()
+    private var secureSessionReady = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
     private var posterBoardPackageStatus: TextView? = null
@@ -103,6 +103,8 @@ class MainActivity : Activity() {
                     permissionRequestDeviceId = null
                     lastProductType = null
                     lastProductVersion = null
+                    secureSessionReady = false
+                    clearDevicePhotoTargets()
                     status.text = "Устройство Apple отключено"
                     deviceInfo.text = "Подключи iPhone или iPad по USB."
                     deviceTitle.text = "Устройство Apple не подключено"
@@ -1642,39 +1644,33 @@ class MainActivity : Activity() {
     }
 
     private fun loadDevicePhoto(target: ImageView) {
-        devicePhotoBitmap?.let {
-            target.setImageBitmap(it)
+        // Do not display a guessed model photo before Lockdown identifies the device.
+        devicePhotoTargets.add(target)
+        target.visibility = View.GONE
+        target.setImageDrawable(null)
+        target.contentDescription = "Изображение появится после определения модели"
+    }
+
+    private fun clearDevicePhotoTargets() {
+        devicePhotoTargets.forEach { target ->
+            target.setImageDrawable(null)
+            target.visibility = View.GONE
+            target.contentDescription = "Устройство Apple не подключено"
+        }
+    }
+
+    private fun updateDevicePhotoTargets(productType: String?) {
+        val knownType = productType?.substringBefore('-')
+        if (knownType.isNullOrBlank()) {
+            clearDevicePhotoTargets()
             return
         }
-        if (devicePhotoLoading) return
-        devicePhotoLoading = true
-        Thread({
-            var bitmap: android.graphics.Bitmap? = null
-            try {
-                val url = java.net.URL("https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/IPhone_SE_4.7%22_product_red_back.jpg/960px-IPhone_SE_4.7%22_product_red_back.jpg")
-                val connection = url.openConnection() as java.net.HttpURLConnection
-                connection.connectTimeout = 7000
-                connection.readTimeout = 9000
-                connection.setRequestProperty("User-Agent", "DroidTools/0.11.45 (device dashboard)")
-                try {
-                    if (connection.responseCode in 200..299) {
-                        connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (_: Exception) {
-                // Keep the clean Material icon placeholder if the network is unavailable.
-            }
-            val loadedBitmap = bitmap
-            runOnUiThread {
-                devicePhotoLoading = false
-                if (loadedBitmap != null && !isFinishing) {
-                    devicePhotoBitmap = loadedBitmap
-                    target.setImageBitmap(loadedBitmap)
-                }
-            }
-        }, "DroidTools-Device-Photo").apply { isDaemon = true }.start()
+        val isTablet = knownType.startsWith("iPad")
+        devicePhotoTargets.forEach { target ->
+            target.setImageResource(if (isTablet) android.R.drawable.ic_menu_view else android.R.drawable.ic_menu_call)
+            target.visibility = View.VISIBLE
+            target.contentDescription = if (isTablet) "Подключён iPad" else "Подключён iPhone"
+        }
     }
 
     private fun animateEntrance(container: LinearLayout) {
@@ -1703,6 +1699,8 @@ class MainActivity : Activity() {
         val devices = usbManager.deviceList.values.toList()
         val apple = devices.firstOrNull { it.vendorId == 0x05AC }
         if (apple == null) {
+            secureSessionReady = false
+            clearDevicePhotoTargets()
             currentAppleDevice = null
             infoAttemptedDeviceId = null
             lastProductType = null
@@ -1720,6 +1718,7 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (currentAppleDevice?.deviceId != apple.deviceId) secureSessionReady = false
         currentAppleDevice = apple
         if (apple.productId == 0x1227) {
             setProbeEnabled(false)
@@ -2059,10 +2058,11 @@ class MainActivity : Activity() {
             }
             val output = try {
                 outputTask.get(2, TimeUnit.SECONDS)
-            } catch (_: Exception) {
-                "Не удалось прочитать вывод нативного транспорта"
+            } catch (error: Exception) {
+                "Не удалось прочитать вывод нативного транспорта: ${error.javaClass.simpleName}: ${error.message ?: "без подробностей"}"
             }
-            return "Exit code: ${process.exitValue()}\n$output"
+            return "NATIVE_PROBE_START bus=$bus address=$address action=${action ?: "info"}\n" +
+                "NATIVE_PROBE_EXIT_CODE=${process.exitValue()}\n$output"
         } finally {
             // Retry root-side cleanup even when the probe times out or is interrupted.
             if (tlsCredentialsFile != null || pairRecordFile != null) {
@@ -2155,6 +2155,11 @@ class MainActivity : Activity() {
         if (device == null || !usbManager.hasPermission(device)) {
             status.text = "Сначала подключи устройство Apple и разреши USB-доступ"
             scanUsb()
+            return
+        }
+        if (!secureSessionReady) {
+            status.text = "Управление заблокировано: защищённый Lockdown/TLS-сеанс не подтверждён"
+            deviceInfo.text = "Перезагрузка, выключение и переход в Recovery не запускаются, пока DroidTools не подтвердит сопряжение и TLS для текущего подключения. Сначала выполни «Обновить характеристики» и проверь технический журнал."
             return
         }
         if (device.productId == 0x1227 || device.productId in setOf(0x1280, 0x1281, 0x1282, 0x1283)) {
@@ -2257,6 +2262,7 @@ class MainActivity : Activity() {
         renderDeviceFactsFromReport(deviceSummary.text.toString())
         setProbeEnabled(false)
 
+        secureSessionReady = false
         ioExecutor.execute {
             // Stage 1 is intentionally preparation-only: obtain this device's
             // public key without running the full unpaired information sweep.
@@ -2268,22 +2274,18 @@ class MainActivity : Activity() {
                     device,
                     action = "prepare",
                     onOutputLine = { line ->
-                        if (line.startsWith("LOCKDOWN_GETVALUE key=") &&
-                            line.contains(" value=") &&
-                            Regex("key=(ProductType|ProductVersion|DeviceName|DeviceClass|BuildVersion|HardwareModel)\\b").containsMatchIn(line)
-                        ) {
-                            val snapshot = synchronized(liveIdentityLines) {
-                                if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\n')
-                                liveIdentityLines.append(line)
-                                liveIdentityLines.toString()
-                            }
-                            if (line.contains("key=ProductType") || line.contains("key=ProductVersion")) {
-                                runOnUiThread {
-                                    if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                                        renderDeviceSummary(snapshot)
-                                        status.text = "Получены модель и версия · продолжаю диагностику"
-                                        deviceInfo.text = "Базовые сведения поступают напрямую от Lockdown. Проверка доверия и TLS ещё не запускалась.\n\n$snapshot"
-                                    }
+                        val snapshot = synchronized(liveIdentityLines) {
+                            if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\\n')
+                            liveIdentityLines.append(line)
+                            liveIdentityLines.toString()
+                        }
+                        runOnUiThread {
+                            if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                                deviceInfo.text = "Нативная диагностика выполняется · строки добавляются по мере поступления\\n\\n$snapshot"
+                                if (line.startsWith("LOCKDOWN_GETVALUE key=ProductType value=") ||
+                                    line.startsWith("LOCKDOWN_GETVALUE key=ProductVersion value=")) {
+                                    renderDeviceSummary(snapshot)
+                                    status.text = "Получены базовые сведения · продолжаю диагностику"
                                 }
                             }
                         }
@@ -2335,6 +2337,7 @@ class MainActivity : Activity() {
                         prepared.pairRecordXml,
                         prepared.tlsCredentialsPem
                     )
+                    secureSessionReady = pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
                     result += "\nPAIRING_ATTEMPT_BEGIN\n" + pairingResult + "\nPAIRING_ATTEMPT_END"
 
                     val targetProductType = Regex("(?m)^LOCKDOWN_GETVALUE key=ProductType value=([^\\s]+)$")
@@ -2778,6 +2781,7 @@ class MainActivity : Activity() {
         }
 
         val productType = value("ProductType")
+        updateDevicePhotoTargets(productType)
         val hardwareModel = value("HardwareModel") ?: value("ModelNumber")
         lastProductType = productType
         lastProductVersion = value("ProductVersion")
