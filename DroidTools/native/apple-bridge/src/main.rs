@@ -489,8 +489,9 @@ async fn main() {
         let stdin = io::stdin();
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break; };
+            let line = Zeroizing::new(line);
             if line.len() > MAX_COMMAND_BYTES { continue; }
-            if let Ok(command) = serde_json::from_str::<Command>(&line) {
+            if let Ok(command) = serde_json::from_str::<Command>(line.as_str()) {
                 if command_tx.send(command).is_err() {
                     break;
                 }

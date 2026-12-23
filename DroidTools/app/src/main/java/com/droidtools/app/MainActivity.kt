@@ -676,7 +676,7 @@ class MainActivity : Activity() {
         signingCard.addView(exportSignedIpaButton, spacedButtonParams())
 
         signingCard.addView(TextView(this).apply {
-            text = "Apple ID используется только для входа в Apple Developer Services. Пароль и 2FA-код не сохраняются. Сертификат и профиль сохраняются в приватном хранилище приложения для повторной подписи. Установка на iPhone будет отдельным шагом после завершения проверки защищённого USB/TLS-канала."
+            text = "Для Apple ID-входа используется HTTPS Anisette-сервис ani.jkcoxson.com: ему отправляются только служебные Anisette-запросы, не пароль Apple ID. Пароль и 2FA-код не сохраняются в приложении или журнале. Сертификат и профиль сохраняются в приватном хранилище без резервного копирования. Подписанный IPA экспортируется отдельно; установка на iPhone будет добавлена после проверки защищённого USB/TLS-канала."
             textSize = 11f
             setTextColor(muted)
             setLineSpacing(dp(3).toFloat(), 1f)

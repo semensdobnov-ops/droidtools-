@@ -49,10 +49,18 @@ internal class AppleSigningBridge(
                 "Не удалось создать приватное хранилище Apple Signing."
             }
 
+            val tempDirectory = File(dataDirectory, "tmp")
+            check(tempDirectory.exists() || tempDirectory.mkdirs()) {
+                "Не удалось создать временную папку Apple Signing."
+            }
             val started = ProcessBuilder(
                 executable.absolutePath,
                 dataDirectory.absolutePath
-            ).start()
+            ).apply {
+                // isideload uses the OS temporary directory for the signed .app bundle.
+                // Keep it inside this app's private no-backup sandbox on Android.
+                environment()["TMPDIR"] = tempDirectory.absolutePath
+            }.start()
             process = started
             writer = OutputStreamWriter(started.outputStream, Charsets.UTF_8)
 
