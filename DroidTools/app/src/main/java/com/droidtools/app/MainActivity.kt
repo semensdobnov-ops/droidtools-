@@ -1666,11 +1666,12 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 // Keep the clean Material icon placeholder if the network is unavailable.
             }
+            val loadedBitmap = bitmap
             runOnUiThread {
                 devicePhotoLoading = false
-                if (bitmap != null && !isFinishing) {
-                    devicePhotoBitmap = bitmap
-                    target.setImageBitmap(bitmap)
+                if (loadedBitmap != null && !isFinishing) {
+                    devicePhotoBitmap = loadedBitmap
+                    target.setImageBitmap(loadedBitmap)
                 }
             }
         }, "DroidTools-Device-Photo").apply { isDaemon = true }.start()
