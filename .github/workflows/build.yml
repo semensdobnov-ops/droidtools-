@@ -12,7 +12,7 @@ concurrency:
   group: droidtools-build-latest-${{ github.ref }}
   cancel-in-progress: false
 
-# Intermediate pushes compile native transport and run JVM tests; signed APKs are made only on the final release commit.
+# Final release commit ([release]) runs native compilation, JVM tests, and produces the single signed APK.
 jobs:
   build:
     runs-on: ubuntu-latest
