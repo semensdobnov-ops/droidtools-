@@ -867,12 +867,12 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         if (get_be16(frame + 16) != transport->lockdown_port ||
             get_be16(frame + 18) != transport->source_port) {
             fprintf(stdout,
-                    "LOCKDOWN_TLS_TRANSPORT_WRONG_TUPLE source=%u destination=%u\\n",
+                    "LOCKDOWN_TLS_TRANSPORT_WRONG_TUPLE source=%u destination=%u\n",
                     get_be16(frame + 16), get_be16(frame + 18));
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
         if (flags & 0x04) {
-            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\\n");
+            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\n");
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
 
@@ -893,7 +893,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
                 continue;
             }
             if (payload_length > sizeof(transport->pending)) {
-                fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_SEGMENT_TOO_LARGE bytes=%zu\\n", payload_length);
+                fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_SEGMENT_TOO_LARGE bytes=%zu\n", payload_length);
                 return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
             }
             memcpy(transport->pending, frame + payload_offset, payload_length);
@@ -1769,7 +1769,7 @@ static int perform_lockdown_device_action(
         int rc;
         if (lockdown_ssl_required) {
             if (!lockdown_tls) {
-                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=LOCKDOWN_TLS_SESSION_MISSING\\n", action);
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=LOCKDOWN_TLS_SESSION_MISSING\n", action);
                 return -1;
             }
             rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, service_request,
@@ -1784,22 +1784,22 @@ static int perform_lockdown_device_action(
             if (rc == 0) *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
         }
         if (rc != 0) {
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_transport code=%d\\n",
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_transport code=%d\n",
                     action, rc);
             return rc;
         }
         if (!lockdown_response_success(response, "StartService")) {
             lockdown_log_error("DEVICE_ACTION_DIAGNOSTICS_SERVICE_REJECTED", response);
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_response\\n", action);
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_response\n", action);
             return 1;
         }
         int service_port = 0;
         if (lockdown_xml_integer_value(response, "Port", &service_port) != 0) {
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=DIAGNOSTICS_SERVICE_PORT_MISSING\\n", action);
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=DIAGNOSTICS_SERVICE_PORT_MISSING\n", action);
             return 1;
         }
         int service_ssl = lockdown_xml_boolean_value(response, "EnableServiceSSL") == 1;
-        fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_SERVICE_STARTED port=%d ssl=%d\\n",
+        fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_SERVICE_STARTED port=%d ssl=%d\n",
                 service_port, service_ssl);
 
         const uint16_t service_source_port = 0xC354;
@@ -1809,7 +1809,7 @@ static int perform_lockdown_device_action(
                              service_source_port, (uint16_t)service_port,
                              next_mux_packet_id, &service_send_seq, &service_recv_next);
         if (rc != 0) {
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_tcp code=%d\\n",
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_tcp code=%d\n",
                     action, rc);
             return rc;
         }
@@ -1847,7 +1847,7 @@ static int perform_lockdown_device_action(
             if (rc == 0) *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
         }
         if (rc != 0) {
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_exchange code=%d\\n",
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_exchange code=%d\n",
                     action, rc);
             return rc;
         }
@@ -1855,12 +1855,12 @@ static int perform_lockdown_device_action(
         if (lockdown_xml_string_value(service_response, "Status",
                                       service_status, sizeof(service_status)) != 0 ||
             strcmp(service_status, "Success") != 0) {
-            fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_RELAY_REJECTED status=%s\\n",
+            fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_RELAY_REJECTED status=%s\n",
                     service_status[0] ? service_status : "missing");
-            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_relay_response\\n", action);
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_relay_response\n", action);
             return 1;
         }
-        fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s\\n", action);
+        fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s\n", action);
         return 0;
     }
     if (strcmp(action, "recovery") == 0) {
@@ -2998,7 +2998,7 @@ static int run_probe(uint8_t bus, uint8_t address,
         fflush(stdout);
         mobilebackup2_proxy_output_fd = dup(STDOUT_FILENO);
         if (mobilebackup2_proxy_output_fd < 0) {
-            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED reason=STDOUT_DUP_FAILED errno=%d\\n", errno);
+            fprintf(stderr, "MOBILEBACKUP2_PROXY_FAILED reason=STDOUT_DUP_FAILED errno=%d\n", errno);
             return 2;
         }
         if (dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
@@ -3200,7 +3200,7 @@ static int run_probe(uint8_t bus, uint8_t address,
                     packet_length, received);
             for (int i = 0; i < received && i < 24; ++i)
                 fprintf(stdout, "%02x", rx_buffer[i]);
-            fprintf(stdout, "\\n");
+            fprintf(stdout, "\n");
             fflush(stdout);
 
             state.done = 0;
