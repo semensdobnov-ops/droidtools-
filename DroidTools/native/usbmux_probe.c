@@ -1614,11 +1614,13 @@ static int lockdown_get_dictionary_values(libusb_device_handle *handle,
                                           peer_mux_tx, source_port, lockdown_port,
                                           send_seq, recv_next, packet_id,
                                           request, response, sizeof(response));
-    const char *prefix = (domain && domain[0])
-        ? (strcmp(domain, "com.apple.mobile.battery") == 0
-            ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.mobile.battery"
-            : "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.disk_usage")
-        : "LOCKDOWN_GETVALUE";
+    char domain_prefix[256];
+    const char *prefix = "LOCKDOWN_GETVALUE";
+    if (domain && domain[0]) {
+        snprintf(domain_prefix, sizeof(domain_prefix),
+                 "LOCKDOWN_GETVALUE_DOMAIN domain=%s", domain);
+        prefix = domain_prefix;
+    }
     if (rc != 0) {
         fprintf(stdout, "LOCKDOWN_GETVALUE_DICTIONARY_TRANSPORT_ERROR domain=%s code=%d\n",
                 (domain && domain[0]) ? domain : "default", rc);
