@@ -358,6 +358,20 @@ class MainActivity : Activity() {
             setTextIsSelectable(true)
         }
         summaryCard.addView(deviceSummary, matchWrap())
+        summaryCard.addView(actionButton("Скопировать сведения об устройстве", false).apply {
+            setOnClickListener {
+                val report = buildString {
+                    append(deviceTitle.text).append('\n')
+                    append(deviceSubtitle.text).append("\n\n")
+                    append(deviceSummary.text)
+                }
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("DroidTools — сведения об устройстве", report)
+                )
+                status.text = "Сведения об устройстве скопированы"
+            }
+        }, spacedButtonParams())
         page.addView(summaryCard, matchWrap())
         deviceTarget = summaryCard
 
