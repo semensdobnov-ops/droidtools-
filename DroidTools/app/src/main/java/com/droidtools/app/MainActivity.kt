@@ -1212,6 +1212,19 @@ class MainActivity : Activity() {
             appleLoginStatusView?.text = "Введи Apple ID и пароль для входа."
             return
         }
+        AlertDialog.Builder(this)
+            .setTitle("Внешний Anisette-сервис")
+            .setMessage(
+                "Для авторизации DroidTools обращается по HTTPS к ani.jkcoxson.com, чтобы получить служебные Anisette-заголовки. Этот сторонний сервис получает только запросы Anisette — пароль и код 2FA ему не отправляются. Пароль Apple ID передаётся Apple для входа и не сохраняется в приложении.\n\nПродолжить вход?"
+            )
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Продолжить") { _, _ ->
+                performAppleIdLogin(appleId, password)
+            }
+            .show()
+    }
+
+    private fun performAppleIdLogin(appleId: String, password: String) {
         appleLoginStatusView?.text = "Подключаюсь к Apple Developer Services…"
         applePasswordInput?.text?.clear()
         ioExecutor.execute {
