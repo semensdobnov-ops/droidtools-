@@ -808,6 +808,7 @@ class MainActivity : Activity() {
         ))
         setContentView(appRoot)
         showAppSection(false)
+        updateIpaSignButton()
         animateEntrance(page)
     }
 
@@ -1117,6 +1118,8 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
                 null
             } ?: "imported.ipa"
+            lastImportedIpaFile = null
+            updateIpaSignButton()
             lastIpaStatusText = "Импортирую и проверяю " + displayName + "…"
             ipaSigningStatusView?.text = lastIpaStatusText
             ioExecutor.execute {
@@ -1133,6 +1136,7 @@ class MainActivity : Activity() {
                             "\nПрофиль: " + (if (info.hasProvisioningProfile) "найден" else "не найден") +
                             "\nПодпись: " + (if (info.appearsSigned) "файлы подписи обнаружены" else "не подтверждена")
                         ipaSigningStatusView?.text = lastIpaStatusText
+                        updateIpaSignButton()
                         showIpaInspection(info)
                     }
                 } catch (error: Exception) {
@@ -1142,6 +1146,7 @@ class MainActivity : Activity() {
                         lastIpaStatusText = "Не удалось импортировать IPA: " +
                             (error.message ?: error.javaClass.simpleName)
                         ipaSigningStatusView?.text = lastIpaStatusText
+                        updateIpaSignButton()
                     }
                 }
             }
