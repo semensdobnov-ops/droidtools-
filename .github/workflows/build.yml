@@ -11,7 +11,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: droidtools-build-latest-${{ github.ref }}
+  # Isolate each commit so a stale native cross-build cannot block the latest release candidate.
+  group: droidtools-build-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 # Final release commit ([release]) runs native compilation, JVM tests, and produces the single signed APK.
