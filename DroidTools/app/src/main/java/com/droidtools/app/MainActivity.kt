@@ -1259,6 +1259,19 @@ class MainActivity : Activity() {
             ipaSigningStatusView?.text = "UDID iPhone не получен. Подключи iPhone по USB, разблокируй его и запусти диагностику."
             return
         }
+        AlertDialog.Builder(this)
+            .setTitle("Подписать IPA через бесплатную Personal Team?")
+            .setMessage(
+                "DroidTools может зарегистрировать iPhone в бесплатной Personal Team и создать App ID, сертификат и provisioning profile.\n\n" +
+                    "Лимиты Apple: до 3 устройств, до 10 App ID за 7 дней, до 3 активных приложений; профиль действует 7 дней.\n\n" +
+                    "Это меняет настройки Apple Developer Personal Team, но не устанавливает приложение и не изменяет iOS на iPhone. Подписанный IPA будет сохранён для экспорта. DroidTools не отзывает существующие сертификаты автоматически."
+            )
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Продолжить") { _, _ -> performIpaSigning(ipa, udid) }
+            .show()
+    }
+
+    private fun performIpaSigning(ipa: File, udid: String) {
         appleSigningBusy = true
         updateIpaSignButton()
         ipaSigningStatusView?.text = "Запрашиваю Personal Team, регистрацию iPhone и профиль подписи…"
