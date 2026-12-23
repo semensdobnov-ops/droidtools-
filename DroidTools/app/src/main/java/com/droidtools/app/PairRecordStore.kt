@@ -209,11 +209,11 @@ internal object PairRecordStore {
                     .chunked(64).joinToString("\n")
                 return "-----BEGIN $label-----\n$body\n-----END $label-----\n"
             }
-            // Lockdown StartSession TLS uses the pairing root identity, matching
-            // libimobiledevice: RootCertificate + RootPrivateKey. HostCertificate
-            // is retained in the PairRecord for the Pair protocol, not TLS setup.
-            return pem("CERTIFICATE", rootCertificate) +
-                pem("PRIVATE KEY", rootPrivateKey)
+            // Lockdown TLS authenticates this host with its leaf certificate
+            // and matching private key. RootCertificate is the issuer/CA and
+            // RootPrivateKey must never be presented as the TLS client identity.
+            return pem("CERTIFICATE", hostCertificate) +
+                pem("PRIVATE KEY", hostPrivateKey)
         }
 
         fun toPairRecordXml(): String {
