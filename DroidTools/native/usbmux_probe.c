@@ -1754,6 +1754,115 @@ static int perform_lockdown_device_action(
 
     if (!next_mux_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
     char response[8192];
+
+    /* Restart and Shutdown are provided by Apple's diagnostics_relay service,
+       not by a Lockdown Request. Start the service, open its usbmux TCP stream,
+       then send the documented plist command. */
+    if (strcmp(action, "restart") == 0 || strcmp(action, "shutdown") == 0) {
+        const char *service_request =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            "<plist version=\"1.0\"><dict>"
+            "<key>Label</key><string>DroidTools</string>"
+            "<key>Request</key><string>StartService</string>"
+            "<key>Service</key><string>com.apple.mobile.diagnostics_relay</string>"
+            "</dict></plist>";
+        int rc;
+        if (lockdown_ssl_required) {
+            if (!lockdown_tls) {
+                fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=LOCKDOWN_TLS_SESSION_MISSING\\n", action);
+                return -1;
+            }
+            rc = lockdown_exchange_xml_tls(&lockdown_tls->ssl, service_request,
+                                            response, sizeof(response));
+            *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
+        } else {
+            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_tx,
+                                       lockdown_source_port, lockdown_port,
+                                       lockdown_send_seq, lockdown_recv_next,
+                                       *next_mux_packet_id, service_request,
+                                       response, sizeof(response));
+            if (rc == 0) *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
+        }
+        if (rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_transport code=%d\\n",
+                    action, rc);
+            return rc;
+        }
+        if (!lockdown_response_success(response, "StartService")) {
+            lockdown_log_error("DEVICE_ACTION_DIAGNOSTICS_SERVICE_REJECTED", response);
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=start_diagnostics_service_response\\n", action);
+            return 1;
+        }
+        int service_port = 0;
+        if (lockdown_xml_integer_value(response, "Port", &service_port) != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s reason=DIAGNOSTICS_SERVICE_PORT_MISSING\\n", action);
+            return 1;
+        }
+        int service_ssl = lockdown_xml_boolean_value(response, "EnableServiceSSL") == 1;
+        fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_SERVICE_STARTED port=%d ssl=%d\\n",
+                service_port, service_ssl);
+
+        const uint16_t service_source_port = 0xC354;
+        uint32_t service_send_seq = 0;
+        uint32_t service_recv_next = 0;
+        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_tx,
+                             service_source_port, (uint16_t)service_port,
+                             next_mux_packet_id, &service_send_seq, &service_recv_next);
+        if (rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_tcp code=%d\\n",
+                    action, rc);
+            return rc;
+        }
+
+        char command[512];
+        snprintf(command, sizeof(command),
+                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                 "<plist version=\"1.0\"><dict>"
+                 "<key>Request</key><string>%s</string>"
+                 "<key>WaitForDisconnect</key><true/>"
+                 "</dict></plist>",
+                 strcmp(action, "restart") == 0 ? "Restart" : "Shutdown");
+        char service_response[8192] = {0};
+        if (service_ssl) {
+            struct lockdown_tls_session service_tls;
+            rc = lockdown_tls_enable(&service_tls, handle, endpoint_in, endpoint_out,
+                                     peer_mux_tx, service_source_port,
+                                     (uint16_t)service_port, &service_send_seq,
+                                     &service_recv_next, *next_mux_packet_id,
+                                     tls_credentials_path);
+            if (rc == 0) {
+                *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+                rc = lockdown_exchange_xml_tls(&service_tls.ssl, command,
+                                                service_response, sizeof(service_response));
+                *next_mux_packet_id = service_tls.transport.next_mux_packet_id;
+                (void)mbedtls_ssl_close_notify(&service_tls.ssl);
+            }
+            lockdown_tls_session_free(&service_tls);
+        } else {
+            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_tx,
+                                       service_source_port, (uint16_t)service_port,
+                                       &service_send_seq, &service_recv_next,
+                                       *next_mux_packet_id, command,
+                                       service_response, sizeof(service_response));
+            if (rc == 0) *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 2U);
+        }
+        if (rc != 0) {
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_service_exchange code=%d\\n",
+                    action, rc);
+            return rc;
+        }
+        char service_status[64] = {0};
+        if (lockdown_xml_string_value(service_response, "Status",
+                                      service_status, sizeof(service_status)) != 0 ||
+            strcmp(service_status, "Success") != 0) {
+            fprintf(stdout, "DEVICE_ACTION_DIAGNOSTICS_RELAY_REJECTED status=%s\\n",
+                    service_status[0] ? service_status : "missing");
+            fprintf(stdout, "DEVICE_ACTION_FAILED action=%s stage=diagnostics_relay_response\\n", action);
+            return 1;
+        }
+        fprintf(stdout, "DEVICE_ACTION_SUCCESS action=%s\\n", action);
+        return 0;
+    }
     if (strcmp(action, "recovery") == 0) {
         const char *request =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
