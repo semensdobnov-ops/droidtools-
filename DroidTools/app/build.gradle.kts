@@ -49,6 +49,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // The ARM64 Apple signing bridge is launched as a private native executable.
+            // Extract JNI libraries into nativeLibraryDir so ProcessBuilder can execute it.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
