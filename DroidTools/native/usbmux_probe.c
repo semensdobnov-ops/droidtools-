@@ -1334,11 +1334,13 @@ static int lockdown_tls_get_dictionary_values(mbedtls_ssl_context *ssl,
 
     char response[LOCKDOWN_STREAM_CAPACITY + 1];
     int rc = lockdown_exchange_xml_tls(ssl, request, response, sizeof(response));
-    const char *prefix = (domain && strcmp(domain, "com.apple.mobile.battery") == 0)
-        ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.mobile.battery"
-        : ((domain && *domain)
-            ? "LOCKDOWN_GETVALUE_DOMAIN domain=com.apple.disk_usage"
-            : "LOCKDOWN_GETVALUE");
+    char domain_prefix[256];
+    const char *prefix = "LOCKDOWN_GETVALUE";
+    if (domain && *domain) {
+        snprintf(domain_prefix, sizeof(domain_prefix),
+                 "LOCKDOWN_GETVALUE_DOMAIN domain=%s", domain);
+        prefix = domain_prefix;
+    }
     if (rc != 0) {
         fprintf(stdout, "LOCKDOWN_TLS_GETVALUE_DICTIONARY_FAILED domain=%s code=%d\n",
                 domain && *domain ? domain : "default", rc);
