@@ -2336,14 +2336,13 @@ class MainActivity : Activity() {
                 ?.trim()?.takeIf { it.isNotEmpty() }
             if (found != null) return found
 
-            val domainPattern = "(?m)^LOCKDOWN_GETVALUE_DOMAIN domain=[^ ]+ key=" +
-                Regex.escape(key) + " (?:type=[^ ]+ )?value=([^\\r\n]*)$"
-            val domainValue = Regex(domainPattern).findAll(normalized).lastOrNull()?.groupValues?.get(1)
-                ?.trim()?.takeIf { it.isNotEmpty() }
-            if (domainValue != null || domain != null) return domainValue
+            // Never borrow a value from a different Lockdown domain. For example,
+            // CurrentCapacity in the default domain must not be mistaken for the
+            // battery service's value, and disk usage must stay domain-scoped.
+            if (domain != null) return null
 
-            // Some iOS builds include the full QueryType dictionary but omit
-            // individual GetValue lines. Use that plist as a read-only fallback.
+            // Some iOS builds include the full default QueryType dictionary but omit
+            // individual GetValue lines. Use that plist only for unscoped values.
             val plist = Regex("(?m)^LOCKDOWN_PLIST=(.*)$").find(normalized)?.groupValues?.get(1)
                 ?: return null
             val plistPattern = "<key>" + Regex.escape(key) +
