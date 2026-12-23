@@ -452,7 +452,7 @@ static int lockdown_probe_known_values(libusb_device_handle *handle,
         int rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
                                     peer_mux_tx, source_port, lockdown_port,
                                     send_seq, recv_next, &packet_id, keys[i]);
-        if (rc == 0) successes++
+        if (rc == 0) successes++;
     }
     fprintf(stdout, "LOCKDOWN_KNOWN_VALUE_PROBE_RESULT success=%d total=%zu\n",
             successes, sizeof(keys) / sizeof(keys[0]));
@@ -2926,7 +2926,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 int tls_rc = lockdown_tls_enable(
                     &tls_session, handle, endpoint_in, endpoint_out,
                     &peer_mux_tx, source_port, lockdown_port,
-                    &send_seq, &recv_next, &next_packet_id, tls_credentials_path
+                    &send_seq, &recv_next, next_packet_id, tls_credentials_path
                 );
                 if (tls_rc == 0) {
                     int tls_all_rc = lockdown_tls_get_dictionary_values(&tls_session.ssl, NULL);
