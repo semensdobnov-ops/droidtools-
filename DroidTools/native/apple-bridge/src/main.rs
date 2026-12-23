@@ -355,14 +355,42 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
 
     state.emit(json!({"event": "sign_progress", "message": "Регистрирую устройство и подготавливаю профиль подписи…"}));
 
-    let (signed_app, _special) = sideloader.sign_app::<_, std::future::Ready<()>>(
+    let ipa_file_name = ipa.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "Имя IPA-файла некорректно.".to_string())?
+        .to_string();
+    let cleanup_dir = std::env::temp_dir().join(format!("{ipa_file_name}_extracted"));
+    // The temp root is private (TMPDIR is set by the Android process bridge).
+    // Remove leftovers from an interrupted previous attempt before extracting.
+    let _ = fs::remove_dir_all(&cleanup_dir);
+
+    let progress_state = state.clone();
+    let progress_callback = move |progress: f32| {
+        let percent = (progress.clamp(0.0, 1.0) * 100.0).round() as u8;
+        progress_state.emit(json!({
+            "event": "sign_progress",
+            "percent": percent,
+            "message": format!("Подписание IPA и подготовка профилей… {percent}%")
+        }));
+        std::future::ready(())
+    };
+
+    let signing_result = sideloader.sign_app::<_, std::future::Ready<()>>(
         ipa.clone(),
         Some(team_for_sign),
         false,
-        None::<fn(f32) -> std::future::Ready<()>>,
+        Some(progress_callback),
         None,
         Some(command.udid.trim()),
-    ).await.map_err(|e| format!("Подписание IPA не удалось: {e:?}"))?;
+    ).await;
+
+    let (signed_app, _special) = match signing_result {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = fs::remove_dir_all(&cleanup_dir);
+            return Err(format!("Подписание IPA не удалось: {error:?}"));
+        }
+    };
 
     let signed_dir = state.root.join("signed");
     private_dir(&signed_dir)?;
@@ -375,7 +403,17 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
         .unwrap_or_default().as_secs();
     let output = signed_dir.join(format!("{safe_stem}-signed-{timestamp}.ipa"));
 
-    if let Err(error) = package_signed_app(&signed_app, &output) {
+    let package_result = package_signed_app(&signed_app, &output);
+
+    // Remove both the extracted IPA workspace used by isideload and the signed
+    // bundle returned by it. Both paths are expected beneath private TMPDIR.
+    let temp_root = std::env::temp_dir();
+    if signed_app.starts_with(&temp_root) {
+        let _ = fs::remove_dir_all(&signed_app);
+    }
+    let _ = fs::remove_dir_all(&cleanup_dir);
+
+    if let Err(error) = package_result {
         let _ = fs::remove_file(&output);
         return Err(format!("IPA подписан, но архив не удалось собрать: {error}"));
     }
@@ -466,6 +504,11 @@ fn write_tree<W: Write + io::Seek>(
 
 #[tokio::main]
 async fn main() {
+    if let Err(error) = isideload::init() {
+        eprintln!("Не удалось инициализировать обработчик ошибок Apple Signing: {error:?}");
+        std::process::exit(2);
+    }
+
     let root = std::env::args().nth(1)
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("droidtools-apple-bridge"));
