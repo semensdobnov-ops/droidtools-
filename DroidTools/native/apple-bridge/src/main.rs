@@ -158,15 +158,15 @@ async fn login(
     state: Arc<BridgeState>,
     command: Command,
 ) -> Result<(), String> {
+    // Move the password into Zeroizing immediately, before any validation can return.
+    let password = Zeroizing::new(command.password);
     let apple_id = command.apple_id.trim().to_lowercase();
     if apple_id.is_empty() || apple_id.len() > 200 || !apple_id.contains('@') {
         return Err("Проверь Apple ID.".into());
     }
-    if command.password.is_empty() || command.password.len() > 200 {
+    if password.is_empty() || password.len() > 200 {
         return Err("Введи пароль Apple ID.".into());
     }
-
-    let password = Zeroizing::new(command.password);
     let anisette_url = if command.anisette_url.trim().is_empty() {
         DEFAULT_ANISETTE_URL.to_string()
     } else {
@@ -271,8 +271,7 @@ async fn login(
     state.emit(json!({
         "event": "login_success",
         "appleId": apple_id,
-        "teamName": team.name.clone().unwrap_or_else(|| "Personal Team".to_string()),
-        "teamId": team.team_id
+        "teamName": team.name.clone().unwrap_or_else(|| "Personal Team".to_string())
     }));
     Ok(())
 }
