@@ -68,6 +68,10 @@ class MainActivity : Activity() {
     private var infoProbeInProgress = false
     private var darkTheme = false
     private val devicePhotoTargets = mutableListOf<ImageView>()
+    private val devicePhotoCaptionTargets = mutableListOf<TextView>()
+    private val devicePhotoCache = mutableMapOf<String, android.graphics.Bitmap>()
+    private val devicePhotoLoadingTypes = mutableSetOf<String>()
+    private var activePhotoProductType: String? = null
     @Volatile private var secureSessionReady = false
     private var lastProductType: String? = null
     private var lastProductVersion: String? = null
@@ -152,6 +156,8 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
+        devicePhotoTargets.clear()
+        devicePhotoCaptionTargets.clear()
         val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(27, 31, 49)
         val muted = if (darkTheme) Color.rgb(158, 168, 193) else Color.rgb(111, 119, 143)
         val pageColor = if (darkTheme) Color.rgb(12, 15, 27) else Color.rgb(242, 244, 251)
@@ -321,12 +327,15 @@ class MainActivity : Activity() {
         heroText.addView(heroDeviceLabel)
         heroTop.addView(heroText)
         hero.addView(heroTop)
-        hero.addView(TextView(this).apply {
-            text = "Фото: Phiarc · Wikimedia Commons · CC BY-SA 4.0"
+        val heroPhotoCaption = TextView(this).apply {
+            text = "Изображение модели появится после определения устройства"
             textSize = 9f
             setTextColor(if (darkTheme) Color.rgb(214, 221, 240) else Color.rgb(72, 81, 113))
             setPadding(0, dp(7), 0, 0)
-        })
+            visibility = View.GONE
+        }
+        devicePhotoCaptionTargets.add(heroPhotoCaption)
+        hero.addView(heroPhotoCaption)
         hero.addView(View(this).apply { setBackgroundColor(Color.argb(55, 255, 255, 255)) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(17); bottomMargin = dp(13) })
         status = TextView(this).apply {
@@ -1643,35 +1652,169 @@ class MainActivity : Activity() {
         }
     }
 
+    private data class CommonsDeviceImage(
+        val url: String,
+        val credit: String
+    )
+
     private fun loadDevicePhoto(target: ImageView) {
-        // Do not display a guessed model photo before Lockdown identifies the device.
         devicePhotoTargets.add(target)
         target.visibility = View.GONE
         target.setImageDrawable(null)
-        target.contentDescription = "Изображение появится после определения модели"
+        target.contentDescription = "Фотография подключённой модели Apple"
     }
 
     private fun clearDevicePhotoTargets() {
+        activePhotoProductType = null
         devicePhotoTargets.forEach { target ->
             target.setImageDrawable(null)
             target.visibility = View.GONE
             target.contentDescription = "Устройство Apple не подключено"
         }
+        devicePhotoCaptionTargets.forEach { caption ->
+            caption.text = "Подключи iPhone или iPad, чтобы увидеть его фотографию"
+            caption.visibility = View.GONE
+        }
     }
 
     private fun updateDevicePhotoTargets(productType: String?) {
-        val knownType = productType?.substringBefore('-')
-        if (knownType.isNullOrBlank()) {
+        val normalized = productType?.substringBefore('-')?.trim()
+        val modelName = AppleModelDatabase.marketingName(normalized)
+        if (normalized.isNullOrBlank() || modelName.isNullOrBlank()) {
             clearDevicePhotoTargets()
             return
         }
-        val isTablet = knownType.startsWith("iPad")
+        if (activePhotoProductType == normalized && devicePhotoTargets.any { it.drawable != null }) return
+        activePhotoProductType = normalized
         devicePhotoTargets.forEach { target ->
-            target.setImageResource(if (isTablet) android.R.drawable.ic_menu_view else android.R.drawable.ic_menu_call)
+            target.setImageDrawable(null)
             target.visibility = View.VISIBLE
-            target.contentDescription = if (isTablet) "Подключён iPad" else "Подключён iPhone"
+            target.contentDescription = "Загружается фотография $modelName"
+        }
+        devicePhotoCaptionTargets.forEach {
+            it.text = "Загружается фотография $modelName…"
+            it.visibility = View.VISIBLE
+        }
+        synchronized(devicePhotoCache) {
+            devicePhotoCache[normalized]?.let { cached ->
+                devicePhotoTargets.forEach { it.setImageBitmap(cached); it.visibility = View.VISIBLE }
+                devicePhotoCaptionTargets.forEach { it.text = "Модель: $modelName · Wikimedia Commons" }
+                return
+            }
+            if (!devicePhotoLoadingTypes.add(normalized)) return
+        }
+
+        Thread({
+            var loaded: android.graphics.Bitmap? = null
+            var credit = "Источник: Wikimedia Commons"
+            try {
+                val image = findCommonsDeviceImage(normalized, modelName)
+                credit = image.credit
+                val connection = java.net.URL(image.url).openConnection() as java.net.HttpURLConnection
+                connection.connectTimeout = 9000
+                connection.readTimeout = 12000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "DroidTools/0.11.47 (Apple device model image; Android)")
+                try {
+                    if (connection.responseCode in 200..299) {
+                        connection.inputStream.use { loaded = BitmapFactory.decodeStream(it) }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (_: Exception) {
+                // Leave the photo area empty rather than showing the wrong device.
+            }
+            val bitmap = loaded
+            synchronized(devicePhotoCache) {
+                devicePhotoLoadingTypes.remove(normalized)
+                if (bitmap != null) devicePhotoCache[normalized] = bitmap
+            }
+            runOnUiThread {
+                if (isFinishing || activePhotoProductType != normalized) return@runOnUiThread
+                if (bitmap != null) {
+                    devicePhotoTargets.forEach { target ->
+                        target.setImageBitmap(bitmap)
+                        target.visibility = View.VISIBLE
+                        target.contentDescription = "Фотография $modelName"
+                    }
+                    devicePhotoCaptionTargets.forEach { caption ->
+                        caption.text = "$modelName · $credit"
+                        caption.visibility = View.VISIBLE
+                    }
+                } else {
+                    devicePhotoTargets.forEach { it.setImageDrawable(null); it.visibility = View.GONE }
+                    devicePhotoCaptionTargets.forEach {
+                        it.text = "Фото для $modelName пока не найдено · модель определена верно"
+                        it.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }, "DroidTools-Model-Photo").apply { isDaemon = true }.start()
+    }
+
+    private fun findCommonsDeviceImage(productType: String, modelName: String): CommonsDeviceImage {
+        val knownFiles = mapOf(
+            "iPhone14,2" to "IPhone_13_Pro.jpg",
+            "iPhone14,3" to "Apple_iPhone_13_Pro_and_13_Pro_Max.jpg",
+            "iPad13,18" to "IPad_10.png",
+            "iPad13,19" to "IPad_10.png"
+        )
+        val known = knownFiles[productType]
+        if (known != null) {
+            val url = "https://commons.wikimedia.org/wiki/Special:FilePath/" +
+                java.net.URLEncoder.encode(known, "UTF-8").replace("+", "%20") + "?width=900"
+            return CommonsDeviceImage(url, "Wikimedia Commons · CC BY-SA 4.0")
+        }
+
+        val searchName = when (modelName) {
+            "iPad 10" -> "iPad 10th generation"
+            "iPhone SE 2" -> "iPhone SE 2020"
+            "iPhone SE 3" -> "iPhone SE 2022"
+            else -> modelName
+        }
+        val query = java.net.URLEncoder.encode("filetype:bitmap \"$searchName\"", "UTF-8")
+        val api = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$query&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=900&format=json"
+        val connection = java.net.URL(api).openConnection() as java.net.HttpURLConnection
+        connection.connectTimeout = 9000
+        connection.readTimeout = 12000
+        connection.setRequestProperty("User-Agent", "DroidTools/0.11.47 (Apple device model image; Android)")
+        try {
+            if (connection.responseCode !in 200..299) error("Wikimedia Commons HTTP ${connection.responseCode}")
+            val json = connection.inputStream.bufferedReader().use { it.readText() }
+            val pages = org.json.JSONObject(json).optJSONObject("query")?.optJSONObject("pages")
+                ?: error("Wikimedia Commons не вернула список файлов")
+            val candidates = mutableListOf<org.json.JSONObject>()
+            val iterator = pages.keys()
+            while (iterator.hasNext()) {
+                val page = pages.optJSONObject(iterator.next()) ?: continue
+                val title = page.optString("title", "").removePrefix("File:")
+                val lower = title.lowercase()
+                if (!lower.contains(searchName.lowercase()) &&
+                    !(modelName == "iPad 10" && lower.contains("ipad") && lower.contains("10"))
+                ) continue
+                if (listOf("case", "cover", "box", "repair", "teardown", "motherboard", "wallpaper").any { lower.contains(it) }) continue
+                candidates.add(page)
+            }
+            val chosen = candidates.firstOrNull() ?: error("Для точной модели $modelName файл не найден")
+            val info = chosen.optJSONArray("imageinfo")?.optJSONObject(0) ?: error("У файла нет imageinfo")
+            val imageUrl = info.optString("thumburl").takeIf { it.isNotBlank() }
+                ?: info.optString("url").takeIf { it.isNotBlank() }
+                ?: error("У файла нет URL изображения")
+            val meta = info.optJSONObject("extmetadata")
+            fun metaValue(key: String): String? = meta?.optJSONObject(key)?.optString("value")
+                ?.replace(Regex("<[^>]*>"), "")?.replace("&amp;", "&")?.replace("&#39;", "'")
+                ?.trim()?.takeIf { it.isNotBlank() }
+            val artist = metaValue("Artist")?.take(90)
+            val license = metaValue("LicenseShortName")?.take(40)
+            val credit = listOfNotNull(artist, license).joinToString(" · ")
+                .ifBlank { "Wikimedia Commons · см. лицензию файла" }
+            return CommonsDeviceImage(imageUrl, credit)
+        } finally {
+            connection.disconnect()
         }
     }
+
 
     private fun animateEntrance(container: LinearLayout) {
         for (index in 0 until container.childCount) {
@@ -1718,7 +1861,11 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (currentAppleDevice?.deviceId != apple.deviceId) secureSessionReady = false
+        val deviceChanged = currentAppleDevice?.deviceId != apple.deviceId
+        if (deviceChanged) {
+            secureSessionReady = false
+            clearDevicePhotoTargets()
+        }
         currentAppleDevice = apple
         if (apple.productId == 0x1227) {
             setProbeEnabled(false)
@@ -1742,7 +1889,9 @@ class MainActivity : Activity() {
         }
         if (usbManager.hasPermission(apple)) {
             setProbeEnabled(true)
-            showAppleDevice(apple, "Устройство Apple обнаружено")
+            // scanUsb() runs every 1.5 seconds. Re-rendering USB descriptors on
+            // every poll used to overwrite the live Lockdown technical journal.
+            if (deviceChanged) showAppleDevice(apple, "Устройство Apple обнаружено")
             if (infoAttemptedDeviceId != apple.deviceId && !infoProbeInProgress) {
                 infoAttemptedDeviceId = apple.deviceId
                 showAppleDevice(apple, "Устройство Apple обнаружено · автоматически проверяю…")
