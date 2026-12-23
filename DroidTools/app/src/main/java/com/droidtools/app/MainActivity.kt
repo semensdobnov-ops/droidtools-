@@ -3014,12 +3014,10 @@ class MainActivity : Activity() {
                 ?: "iPhone"
 
             // Render unpaired identity as soon as the first USBMux/Lockdown
-            // pass returns. This display must not wait for certificate creation,
-            // Pair, StartSession, or TLS.
+            // pass returns. Keep the probe guard active: Pair/StartSession/TLS
+            // still use the same USB transport and must not be overlapped by a
+            // second manual refresh.
             runOnUiThread {
-                // Release the guard even if the user unplugged the device while
-                // the worker was running, so a later connection can be scanned.
-                infoProbeInProgress = false
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     safeRenderDeviceSummary(result)
                     updateIpaSignButton()
@@ -3230,7 +3228,12 @@ class MainActivity : Activity() {
                         status.text = "Не удалось согласовать usbmux"
                         deviceInfo.text = "Нативная проверка libusb/KernelSU не завершилась успешно.\n\n$result\n\nПроверь, что KernelSU выдал DroidTools постоянное Root-разрешение. iPhone должен оставаться разблокированным."
                     }
+                    // Release only after the full identity + pairing + TLS
+                    // pipeline has completed, not after the preliminary read.
+                    infoProbeInProgress = false
                     setProbeEnabled(true)
+                } else {
+                    infoProbeInProgress = false
                 }
             }
         }
