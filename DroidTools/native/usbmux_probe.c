@@ -3208,21 +3208,24 @@ static int run_probe(uint8_t bus, uint8_t address,
             goto cleanup;
         }
 
-        /* Some iOS builds emit a short protocol-6 notification before the
-         * VERSION reply. A real usbmux TCP frame must contain the 16-byte
-         * v2 mux header plus a 20-byte TCP header (36 bytes minimum), so a
-         * 24-byte frame is not a usable TCP segment. Do not abort VERSION
-         * negotiation on this one known short pre-version frame; record it
-         * and keep the already-armed IN transfer waiting for VERSION.
-         * All other unexpected protocols/lengths remain fatal. */
-        if (protocol == 6 && packet_length == 24 && received == 24 &&
-            get_be32(rx_buffer + 8) == 0xfeedface) {
+        /* Some iOS builds can deliver queued protocol-6 TCP data from the
+         * previous mux session before replying to a new VERSION request.
+         * These packets are not VERSION replies and must not abort negotiation.
+         * Accept only complete, correctly framed TCP packets (16-byte mux
+         * header + 20-byte TCP header) plus the known 24-byte short notification;
+         * discard them and keep the IN transfer armed for the VERSION reply. */
+        if (protocol == 6 && get_be32(rx_buffer + 8) == 0xfeedface &&
+            received == (int)packet_length &&
+            (packet_length == 24 || packet_length >= 36)) {
+            const int short_notification = packet_length == 24;
             fprintf(stdout,
-                    "USBMUX_PRE_VERSION_SHORT_TCP_SKIPPED length=%u bytes=%d prefix=",
+                    short_notification
+                        ? "USBMUX_PRE_VERSION_SHORT_TCP_SKIPPED length=%u bytes=%d prefix="
+                        : "USBMUX_PRE_VERSION_QUEUED_TCP_SKIPPED length=%u bytes=%d prefix=",
                     packet_length, received);
-            for (int i = 0; i < received && i < 24; ++i)
+            for (int i = 0; i < received && i < 32; ++i)
                 fprintf(stdout, "%02x", rx_buffer[i]);
-            fprintf(stdout, "\n");
+            fprintf(stdout, "\\n");
             fflush(stdout);
 
             state.done = 0;
@@ -3233,7 +3236,7 @@ static int run_probe(uint8_t bus, uint8_t address,
                                       rx_complete, &state, 7000);
             rc = libusb_submit_transfer(rx);
             if (rc != 0) {
-                print_libusb_error("re-arm USB receive after short pre-version TCP frame", rc);
+                print_libusb_error("re-arm USB receive after pre-version TCP frame", rc);
                 libusb_release_interface(handle, interface_number);
                 goto cleanup;
             }
