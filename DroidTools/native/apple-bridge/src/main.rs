@@ -19,6 +19,7 @@ use isideload::{
     },
 };
 use serde::Deserialize;
+use plist::Value as PlistValue;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
@@ -106,6 +107,26 @@ impl BridgeState {
     fn end_job(&self) {
         self.busy.store(false, Ordering::SeqCst);
     }
+}
+
+/// Apple listTeams uses type=Individual plus the single membership
+/// "Xcode Free Provisioning" for the free Personal Team. Company teams and
+/// paid Individual memberships must not be used by the free-signing flow.
+fn is_free_personal_team(value: &PlistValue) -> bool {
+    let Some(team) = value.as_dictionary() else {
+        return false;
+    };
+    if team.get("type").and_then(PlistValue::as_string) != Some("Individual") {
+        return false;
+    }
+    let Some(memberships) = team.get("memberships").and_then(PlistValue::as_array) else {
+        return false;
+    };
+    memberships.len() == 1 && memberships[0]
+        .as_dictionary()
+        .and_then(|membership| membership.get("name"))
+        .and_then(PlistValue::as_string)
+        .is_some_and(|name| name.to_ascii_lowercase().contains("free"))
 }
 
 fn safe_message(value: &str) -> String {
@@ -216,10 +237,27 @@ async fn login(
         .await
         .map_err(|e| format!("Не удалось открыть сессию Apple Developer: {e:?}"))?;
 
+    // Select only the free Xcode Personal Team. If this Apple ID is also
+    // attached to a paid or company team, never silently register the user's
+    // iPhone or App IDs in that other team's developer account.
+    let raw_teams = developer.send_dev_request_no_response(
+        "https://developerservices2.apple.com/services/QH65B2/listTeams.action?clientId=XABBG36SBA",
+        None
+    ).await.map_err(|e| format!("Не удалось прочитать тип Apple Developer Team: {e:?}"))?;
+
+    let free_team_id = raw_teams.get("teams")
+        .and_then(PlistValue::as_array)
+        .and_then(|entries| entries.iter().find(|entry| is_free_personal_team(entry)))
+        .and_then(PlistValue::as_dictionary)
+        .and_then(|team| team.get("teamId"))
+        .and_then(PlistValue::as_string)
+        .map(str::to_owned)
+        .ok_or_else(|| "Apple не подтвердила бесплатную Personal Team (Xcode Free Provisioning). Платная или организационная команда не будет выбрана. Проверь, что у Apple ID доступна личная бесплатная команда.".to_string())?;
+
     let teams = developer.list_teams().await
         .map_err(|e| format!("Не удалось получить список команд Apple: {e:?}"))?;
-    let team = teams.into_iter().next()
-        .ok_or_else(|| "Для этого Apple ID не найдена команда Personal Team.".to_string())?;
+    let team = teams.into_iter().find(|team| team.team_id == free_team_id)
+        .ok_or_else(|| "Apple не вернула подтверждённую Personal Team в списке команд.".to_string())?;
 
     {
         let mut current = state.session.lock().await;
@@ -500,5 +538,31 @@ async fn main() {
             }
             _ => state.emit_error("bridge_error", "Неизвестная команда DroidTools."),
         }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn team(xml: &str) -> PlistValue {
+        let root: PlistValue = plist::from_reader(Cursor::new(xml.as_bytes())).unwrap();
+        root.as_dictionary().unwrap().get("team").unwrap().clone()
+    }
+
+    #[test]
+    fn recognizes_only_xcode_free_personal_team() {
+        let personal = team(r#"<?xml version="1.0"?><plist version="1.0"><dict><key>team</key><dict><key>teamId</key><string>FREE123</string><key>type</key><string>Individual</string><key>memberships</key><array><dict><key>name</key><string>Xcode Free Provisioning</string></dict></array></dict></dict></plist>"#);
+        assert!(is_free_personal_team(&personal));
+    }
+
+    #[test]
+    fn does_not_select_paid_individual_or_company_team() {
+        let paid_individual = team(r#"<?xml version="1.0"?><plist version="1.0"><dict><key>team</key><dict><key>teamId</key><string>PAID123</string><key>type</key><string>Individual</string><key>memberships</key><array><dict><key>name</key><string>Apple Developer Program</string></dict></array></dict></dict></plist>"#);
+        let company = team(r#"<?xml version="1.0"?><plist version="1.0"><dict><key>team</key><dict><key>teamId</key><string>COMP123</string><key>type</key><string>Company/Organization</string><key>memberships</key><array><dict><key>name</key><string>Apple Developer Program</string></dict></array></dict></dict></plist>"#);
+        assert!(!is_free_personal_team(&paid_individual));
+        assert!(!is_free_personal_team(&company));
     }
 }
