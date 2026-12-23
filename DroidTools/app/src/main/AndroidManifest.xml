@@ -6,7 +6,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="DroidTools"
         android:theme="@android:style/Theme.Material.NoActionBar"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:extractNativeLibs="true">
         <activity
             android:name=".MainActivity"
             android:exported="true">

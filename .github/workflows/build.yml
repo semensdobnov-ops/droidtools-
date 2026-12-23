@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.50 — free Apple ID IPA signing foundation
+# [release] DroidTools 0.11.51 — native Apple ID 2FA and Personal Team IPA signing
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -27,6 +27,24 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: ndk;27.2.12479018
+
+      - name: Setup Rust toolchain for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build native Apple signing bridge
+        run: |
+          TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          cargo test --manifest-path DroidTools/native/apple-bridge/Cargo.toml
+          cargo build --manifest-path DroidTools/native/apple-bridge/Cargo.toml --release --target aarch64-linux-android
+          mkdir -p DroidTools/app/src/main/jniLibs/arm64-v8a
+          cp DroidTools/native/apple-bridge/target/aarch64-linux-android/release/droidtools-apple-bridge DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
+          chmod 755 DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
+          test -s DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
 
       - name: Build ARM64 mbedTLS
         run: |
@@ -97,7 +115,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.50-Signed-APK
+          name: DroidTools-0.11.51-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -105,10 +123,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.50-preview.{0}', github.run_number) || 'v0.11.50' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.50 Preview {0}', github.run_number) || 'DroidTools 0.11.50' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.51-preview.{0}', github.run_number) || 'v0.11.51' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.51 Preview {0}', github.run_number) || 'DroidTools 0.11.51' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.50: adds the first free Apple ID signing foundation. Imports IPA files into app-private storage and performs bounded, read-only ZIP and Info.plist inspection, reporting Bundle ID, app version, minimum iOS, extensions, and the presence of embedded.mobileprovision and CodeResources. This stage does not yet authenticate to Apple, generate certificates/provisioning profiles, sign or install apps; no Apple ID password is requested or stored. The previous USBMux packet-ID sequencing fix is retained. No iOS settings, firmware, or user data are changed."
+          body: "DroidTools 0.11.51: adds a native ARM64 Apple ID signing bridge based on isideload 0.4.6. Supports Apple ID sign-in, a callback-driven two-factor flow (trusted-device code, SMS selection and resend), Personal Team selection, iPhone registration, development certificate/provisioning-profile generation, and local IPA re-signing with signed IPA export. The Apple ID password is held only for the current login operation and is not stored; the developer session remains in memory until DroidTools closes. The signing key and Anisette provisioning state are kept in app-private no-backup storage. USB installation is intentionally not invoked by this stage; the Lockdown TLS path remains separately gated until verified. The v0.11.50 IPA inspector and saved-pairing UI changes are retained. No iOS settings, firmware, or user data are changed by signing."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true

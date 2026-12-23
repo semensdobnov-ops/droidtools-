@@ -29,7 +29,11 @@ import android.content.res.ColorStateList
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputFilter
+import android.text.InputType
 import android.widget.LinearLayout
+import org.json.JSONObject
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,7 +43,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108; private const val REQUEST_IPA_SIGNING = 4109 }
+    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108; private const val REQUEST_IPA_SIGNING = 4109; private const val REQUEST_EXPORT_SIGNED_IPA = 4110 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
@@ -79,6 +83,21 @@ class MainActivity : Activity() {
     private var ipaSigningStatusView: TextView? = null
     private var lastImportedIpaFile: File? = null
     private var lastIpaStatusText: String = "IPA-файл ещё не выбран."
+    private var appleIdInput: EditText? = null
+    private var applePasswordInput: EditText? = null
+    private var appleLoginStatusView: TextView? = null
+    private var twoFactorPanel: LinearLayout? = null
+    private var twoFactorCodeInput: EditText? = null
+    private var twoFactorMessageView: TextView? = null
+    private var twoFactorSmsOptions: LinearLayout? = null
+    private var signIpaButton: Button? = null
+    private var exportSignedIpaButton: Button? = null
+    private var appleSigningBridge: AppleSigningBridge? = null
+    private var appleSigningSessionReady = false
+    private var appleSigningBusy = false
+    private var lastDeviceUdid: String? = null
+    private var lastDeviceName: String = "iPhone"
+    private var lastSignedIpaFile: File? = null
     private var operationDialog: AlertDialog? = null
     private var operationMessage: TextView? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -110,7 +129,10 @@ class MainActivity : Activity() {
                     permissionRequestDeviceId = null
                     lastProductType = null
                     lastProductVersion = null
+                    lastDeviceUdid = null
+                    lastDeviceName = "iPhone"
                     secureSessionReady = false
+                    updateIpaSignButton()
                     clearDevicePhotoTargets()
                     status.text = "Устройство Apple отключено"
                     deviceInfo.text = "Подключи iPhone или iPad по USB."
@@ -507,18 +529,102 @@ class MainActivity : Activity() {
         page.addView(sectionTitle("Подпись iOS-приложений", "FREE APPLE ID SIGNING"))
         val signingCard = panel()
         signingCard.addView(TextView(this).apply {
-            text = "Бесплатная подпись IPA"
+            text = "Бесплатная подпись IPA · Personal Team"
             textSize = 17f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(ink)
         })
         signingCard.addView(TextView(this).apply {
-            text = "Подготовка к переподписи приложений собственным Apple ID. Для бесплатной Personal Team профиль подписи действует 7 дней; затем приложение нужно подписать и установить заново."
+            text = "DroidTools выполняет вход Apple ID, подтверждение 2FA, регистрацию этого iPhone и выпуск сертификата/профиля. Бесплатный профиль обычно действует 7 дней. Пароль не сохраняется."
             textSize = 12f
             setTextColor(muted)
             setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(0, dp(7), 0, dp(12))
         })
+
+        val emailField = EditText(this).apply {
+            hint = "Apple ID (электронная почта)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            singleLine = true
+            textSize = 14f
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(if (darkTheme) Color.rgb(48, 51, 66) else Color.rgb(245, 245, 250), 14)
+            setText(getSharedPreferences("settings", MODE_PRIVATE).getString("apple_id", ""))
+        }
+        appleIdInput = emailField
+        signingCard.addView(emailField, matchWrap())
+
+        val passwordField = EditText(this).apply {
+            hint = "Пароль Apple ID"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            singleLine = true
+            textSize = 14f
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(if (darkTheme) Color.rgb(48, 51, 66) else Color.rgb(245, 245, 250), 14)
+        }
+        applePasswordInput = passwordField
+        signingCard.addView(passwordField, spacedFieldParams())
+
+        val loginStatus = TextView(this).apply {
+            text = if (appleSigningSessionReady) "Apple ID: сессия активна до закрытия DroidTools." else "Вход не выполнен. Пароль и код 2FA не записываются в журнал или настройки."
+            textSize = 12f
+            setTextColor(muted)
+            setPadding(dp(4), dp(8), dp(4), dp(7))
+        }
+        appleLoginStatusView = loginStatus
+        signingCard.addView(loginStatus, matchWrap())
+
+        signingCard.addView(actionButton("Войти в Apple ID", false).apply {
+            setOnClickListener { beginAppleIdLogin() }
+        }, spacedButtonParams())
+
+        val twoFactor = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+            background = rounded(if (darkTheme) Color.rgb(47, 49, 64) else Color.rgb(240, 243, 252), 17)
+            visibility = View.GONE
+        }
+        twoFactorPanel = twoFactor
+        val twoFactorMessage = TextView(this).apply {
+            text = "Apple запросила подтверждение входа."
+            textSize = 12f
+            setTextColor(ink)
+        }
+        twoFactorMessageView = twoFactorMessage
+        twoFactor.addView(twoFactorMessage)
+        val codeField = EditText(this).apply {
+            hint = "Код подтверждения · 6 цифр"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            singleLine = true
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            textSize = 18f
+            setTextColor(ink)
+            setHintTextColor(muted)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(if (darkTheme) Color.rgb(35, 38, 51) else Color.WHITE, 13)
+        }
+        twoFactorCodeInput = codeField
+        twoFactor.addView(codeField, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+        twoFactor.addView(actionButton("Подтвердить код", true).apply {
+            setOnClickListener { submitAppleTwoFactorCode() }
+        }, spacedButtonParams())
+        twoFactor.addView(actionButton("Отправить код на доверенные устройства", false).apply {
+            setOnClickListener { appleSigningBridge?.sendToTrustedDevices() }
+        }, spacedButtonParams())
+        twoFactor.addView(actionButton("Повторить отправку кода", false).apply {
+            setOnClickListener { appleSigningBridge?.resendTwoFactorCode() }
+        }, spacedButtonParams())
+        val smsOptions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        twoFactorSmsOptions = smsOptions
+        twoFactor.addView(smsOptions, matchWrap())
+        signingCard.addView(twoFactor, matchWrap().apply { topMargin = dp(9) })
+
         val ipaStatus = TextView(this).apply {
             text = lastIpaStatusText
             textSize = 12f
@@ -527,7 +633,8 @@ class MainActivity : Activity() {
             background = rounded(if (darkTheme) Color.rgb(48, 51, 66) else Color.rgb(241, 242, 249), 15)
         }
         ipaSigningStatusView = ipaStatus
-        signingCard.addView(ipaStatus, matchWrap())
+        signingCard.addView(ipaStatus, matchWrap().apply { topMargin = dp(12) })
+
         signingCard.addView(actionButton("Выбрать IPA для анализа", true).apply {
             setOnClickListener {
                 val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -542,8 +649,34 @@ class MainActivity : Activity() {
                 startActivityForResult(picker, REQUEST_IPA_SIGNING)
             }
         }, spacedButtonParams())
+
+        signIpaButton = actionButton("Подписать выбранный IPA", true).apply {
+            isEnabled = false
+            alpha = 0.45f
+            setOnClickListener { beginIpaSigning() }
+        }
+        signingCard.addView(signIpaButton, spacedButtonParams())
+
+        exportSignedIpaButton = actionButton("Сохранить подписанный IPA", false).apply {
+            visibility = View.GONE
+            setOnClickListener {
+                val signed = lastSignedIpaFile
+                if (signed == null || !signed.isFile) {
+                    ipaSigningStatusView?.text = "Подписанный файл не найден. Повтори подписание."
+                } else {
+                    val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, signed.name)
+                    }
+                    startActivityForResult(picker, REQUEST_EXPORT_SIGNED_IPA)
+                }
+            }
+        }
+        signingCard.addView(exportSignedIpaButton, spacedButtonParams())
+
         signingCard.addView(TextView(this).apply {
-            text = "Этап 1: импорт и проверка IPA. Авторизация Apple ID, код 2FA, выпуск сертификата и профиля, переподпись и установка будут добавлены следующим этапом. Пароль Apple ID сейчас не запрашивается и не сохраняется."
+            text = "Apple ID используется только для входа в Apple Developer Services. Пароль и 2FA-код не сохраняются. Сертификат и профиль сохраняются в приватном хранилище приложения для повторной подписи. Установка на iPhone будет отдельным шагом после завершения проверки защищённого USB/TLS-канала."
             textSize = 11f
             setTextColor(muted)
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -956,6 +1089,25 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        if (requestCode == REQUEST_EXPORT_SIGNED_IPA) {
+            val signed = lastSignedIpaFile
+            if (signed == null || !signed.isFile) {
+                ipaSigningStatusView?.text = "Подписанный IPA не найден."
+                return
+            }
+            ioExecutor.execute {
+                val result = try {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        signed.inputStream().use { input -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("Не удалось открыть выбранное место сохранения.")
+                    "Подписанный IPA сохранён: " + signed.name
+                } catch (error: Exception) {
+                    "Не удалось сохранить IPA: " + (error.message ?: error.javaClass.simpleName)
+                }
+                runOnUiThread { ipaSigningStatusView?.text = result }
+            }
+            return
+        }
         if (requestCode == REQUEST_IPA_SIGNING) {
             val displayName = try {
                 contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -1043,6 +1195,196 @@ class MainActivity : Activity() {
     }
 
 
+    private fun ensureAppleSigningBridge(): AppleSigningBridge {
+        appleSigningBridge?.let { return it }
+        val bridge = AppleSigningBridge(this) { event ->
+            runOnUiThread { handleAppleSigningEvent(event) }
+        }
+        bridge.start()
+        appleSigningBridge = bridge
+        return bridge
+    }
+
+    private fun beginAppleIdLogin() {
+        val appleId = appleIdInput?.text?.toString()?.trim().orEmpty()
+        val password = applePasswordInput?.text?.toString().orEmpty()
+        if (appleId.isBlank() || password.isBlank()) {
+            appleLoginStatusView?.text = "Введи Apple ID и пароль для входа."
+            return
+        }
+        appleLoginStatusView?.text = "Подключаюсь к Apple Developer Services…"
+        applePasswordInput?.text?.clear()
+        ioExecutor.execute {
+            try {
+                ensureAppleSigningBridge().login(appleId, password)
+                getSharedPreferences("settings", MODE_PRIVATE).edit()
+                    .putString("apple_id", appleId)
+                    .apply()
+            } catch (error: Exception) {
+                runOnUiThread {
+                    appleLoginStatusView?.text = "Не удалось запустить Apple Signing: " +
+                        (error.message ?: error.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    private fun submitAppleTwoFactorCode() {
+        val code = twoFactorCodeInput?.text?.toString()?.trim().orEmpty()
+        if (code.length != 6 || !code.all { it.isDigit() }) {
+            twoFactorMessageView?.text = "Введи код из 6 цифр."
+            return
+        }
+        twoFactorCodeInput?.text?.clear()
+        try {
+            appleSigningBridge?.submitTwoFactorCode(code)
+        } catch (error: Exception) {
+            twoFactorMessageView?.text = "Не удалось передать код: " +
+                (error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun beginIpaSigning() {
+        val ipa = lastImportedIpaFile
+        val udid = lastDeviceUdid
+        if (!appleSigningSessionReady) {
+            ipaSigningStatusView?.text = "Сначала войди в Apple ID и подтверди 2FA."
+            return
+        }
+        if (ipa == null || !ipa.isFile) {
+            ipaSigningStatusView?.text = "Сначала выбери IPA-файл."
+            return
+        }
+        if (udid.isNullOrBlank()) {
+            ipaSigningStatusView?.text = "UDID iPhone не получен. Подключи iPhone по USB, разблокируй его и запусти диагностику."
+            return
+        }
+        appleSigningBusy = true
+        updateIpaSignButton()
+        ipaSigningStatusView?.text = "Запрашиваю Personal Team, регистрацию iPhone и профиль подписи…"
+        ioExecutor.execute {
+            try {
+                ensureAppleSigningBridge().signIpa(ipa, udid, lastDeviceName)
+            } catch (error: Exception) {
+                appleSigningBusy = false
+                runOnUiThread {
+                    ipaSigningStatusView?.text = "Не удалось начать подписание: " +
+                        (error.message ?: error.javaClass.simpleName)
+                    updateIpaSignButton()
+                }
+            }
+        }
+    }
+
+    private fun updateIpaSignButton() {
+        val ready = appleSigningSessionReady &&
+            !appleSigningBusy &&
+            lastImportedIpaFile?.isFile == true &&
+            !lastDeviceUdid.isNullOrBlank()
+        signIpaButton?.isEnabled = ready
+        signIpaButton?.alpha = if (ready) 1f else 0.45f
+    }
+
+    private fun handleAppleSigningEvent(event: JSONObject) {
+        val type = event.optString("event")
+        when (type) {
+            "bridge_ready" -> {
+                appleLoginStatusView?.text = "Компонент Apple Signing готов."
+            }
+            "login_started" -> {
+                appleSigningSessionReady = false
+                appleLoginStatusView?.text = "Выполняю вход Apple ID… Пароль не сохраняется."
+                updateIpaSignButton()
+            }
+            "two_factor_required" -> {
+                twoFactorPanel?.visibility = View.VISIBLE
+                val lastError = event.optString("lastError").takeIf { it.isNotBlank() && it != "null" }
+                twoFactorMessageView?.text = buildString {
+                    append(if (event.optBoolean("sms")) "Apple отправила SMS-код." else "Подтверди вход кодом с доверенного устройства.")
+                    if (lastError != null) append("\\n").append(lastError)
+                }
+                twoFactorSmsOptions?.removeAllViews()
+                val numbers = event.optJSONArray("numbers")
+                if (numbers != null) {
+                    for (index in 0 until numbers.length()) {
+                        val number = numbers.optJSONObject(index) ?: continue
+                        val id = number.optInt("id", -1)
+                        if (id < 0) continue
+                        val suffix = number.optString("lastTwoDigits").takeIf { it.isNotBlank() } ?: "••"
+                        twoFactorSmsOptions?.addView(actionButton("Отправить SMS на номер **$suffix", false).apply {
+                            setOnClickListener { appleSigningBridge?.sendSms(id) }
+                        }, spacedButtonParams())
+                    }
+                }
+                appleLoginStatusView?.text = "Apple запросила двухфакторное подтверждение."
+            }
+            "login_success" -> {
+                appleSigningSessionReady = true
+                twoFactorPanel?.visibility = View.GONE
+                appleLoginStatusView?.text =
+                    "Вход выполнен · " + event.optString("teamName", "Personal Team") +
+                    ". Сессия действует, пока DroidTools открыт. Пароль не сохранён."
+                applePasswordInput?.text?.clear()
+                updateIpaSignButton()
+            }
+            "login_failed" -> {
+                appleSigningSessionReady = false
+                twoFactorPanel?.visibility = View.GONE
+                appleLoginStatusView?.text = "Ошибка входа: " + event.optString("message", "неизвестная ошибка")
+                updateIpaSignButton()
+            }
+            "two_factor_error" -> {
+                twoFactorMessageView?.text = event.optString("message", "Ошибка 2FA.")
+            }
+            "sign_started" -> {
+                appleSigningBusy = true
+                updateIpaSignButton()
+                ipaSigningStatusView?.text = "Подписание IPA запущено…"
+            }
+            "sign_progress" -> {
+                ipaSigningStatusView?.text = event.optString("message", "Выполняю подписание IPA…")
+            }
+            "signed_ipa_ready" -> {
+                appleSigningBusy = false
+                val path = event.optString("path")
+                lastSignedIpaFile = File(path).takeIf { it.isFile }
+                val signed = lastSignedIpaFile
+                ipaSigningStatusView?.text = if (signed != null) {
+                    "IPA успешно подписан для " + event.optString("teamName", "Personal Team") +
+                        "\\nРазмер: " + event.optLong("size") + " байт" +
+                        "\\nСрок профиля Personal Team: обычно 7 дней." +
+                        "\\nФайл готов к экспорту: " + signed.name +
+                        "\\nУстановка на iPhone пока не запускалась."
+                } else {
+                    "Подписание завершилось, но готовый файл не найден во внутреннем хранилище."
+                }
+                exportSignedIpaButton?.visibility = if (signed != null) View.VISIBLE else View.GONE
+                updateIpaSignButton()
+            }
+            "sign_failed" -> {
+                appleSigningBusy = false
+                ipaSigningStatusView?.text = "Ошибка подписи: " + event.optString("message", "неизвестная ошибка")
+                updateIpaSignButton()
+            }
+            "bridge_error" -> {
+                appleLoginStatusView?.text = event.optString("message", "Ошибка локального компонента Apple Signing.")
+                if (appleSigningBusy) {
+                    appleSigningBusy = false
+                    updateIpaSignButton()
+                }
+            }
+            "logged_out" -> {
+                appleSigningSessionReady = false
+                appleLoginStatusView?.text = "Сессия Apple ID закрыта."
+                updateIpaSignButton()
+            }
+        }
+    }
+
+    private fun spacedFieldParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
+    ).apply { topMargin = dp(9) }
+
     private fun copyIpaToPrivateStorage(uri: Uri, displayName: String): File {
         val root = File(filesDir, "apple-signing/imports")
         check(root.exists() || root.mkdirs()) {
@@ -1102,8 +1444,8 @@ class MainActivity : Activity() {
             } else {
                 "Архив не содержит полного набора ожидаемых файлов подписи. Его можно подготовить к переподписи после подключения Apple ID."
             })
-            append("\n\nФайл сохранён только во внутренней папке DroidTools. На Apple-серверы он не отправлялся, iPhone не изменялся.")
-            append("\n\nПодпись и установка пока выключены: сначала добавляется защищённая авторизация Apple ID и выпуск персонального профиля.")
+            append("\n\nФайл сохранён только во внутренней папке DroidTools. На Apple-серверы отправляются только запросы авторизации и выпуска профиля; сам IPA подписывается локально.")
+            append("\n\nПосле входа в Apple ID и подключения iPhone по USB можно будет запустить переподпись.")
         }
         AlertDialog.Builder(this)
             .setTitle("Проверка IPA завершена")
@@ -2608,6 +2950,16 @@ class MainActivity : Activity() {
                 e.javaClass.simpleName + ": " + (e.message ?: "нет подробностей")
             }
 
+            // Keep the UDID only in memory for Apple Personal Team registration.
+            // It is never appended to the technical journal by this signing bridge.
+            lastDeviceUdid = Regex("(?m)^LOCKDOWN_GETVALUE key=UniqueDeviceID value=([A-Za-z0-9-]+)$")
+                .find(result)?.groupValues?.get(1)
+            lastDeviceName = Regex("(?m)^LOCKDOWN_GETVALUE key=DeviceName value=(.+)$")
+                .find(result)?.groupValues?.get(1)?.trim()?.take(80)
+                ?.takeIf { it.isNotEmpty() }
+                ?: lastProductType
+                ?: "iPhone"
+
             // Render unpaired identity as soon as the first USBMux/Lockdown
             // pass returns. This display must not wait for certificate creation,
             // Pair, StartSession, or TLS.
@@ -2617,6 +2969,7 @@ class MainActivity : Activity() {
                 infoProbeInProgress = false
                 if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
                     safeRenderDeviceSummary(result)
+                    updateIpaSignButton()
                     val gotModel = result.contains("LOCKDOWN_GETVALUE key=ProductType value=")
                     val gotVersion = result.contains("LOCKDOWN_GETVALUE key=ProductVersion value=")
                     status.text = if (gotModel || gotVersion) {
@@ -3421,6 +3774,8 @@ class MainActivity : Activity() {
         }
 
     override fun onDestroy() {
+        appleSigningBridge?.close()
+        appleSigningBridge = null
         super.onDestroy()
         usbPollingActive = false
         usbPollHandler.removeCallbacks(usbPollTask)
