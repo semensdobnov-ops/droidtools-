@@ -143,8 +143,8 @@ class MainActivity : Activity() {
         val ink = if (darkTheme) Color.rgb(244, 246, 255) else Color.rgb(27, 31, 49)
         val muted = if (darkTheme) Color.rgb(158, 168, 193) else Color.rgb(111, 119, 143)
         val pageColor = if (darkTheme) Color.rgb(12, 15, 27) else Color.rgb(242, 244, 251)
-        window.statusBarColor = pageColor
-        window.navigationBarColor = pageColor
+        window.statusBarColor = if (darkTheme) Color.rgb(17, 20, 35) else Color.rgb(235, 239, 251)
+        window.navigationBarColor = if (darkTheme) Color.rgb(17, 20, 35) else Color.rgb(235, 239, 251)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         lateinit var scrollContainer: ScrollView
@@ -154,7 +154,7 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(34))
-            setBackgroundColor(pageColor)
+            background = glassBackdrop()
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -218,7 +218,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(5), dp(5), dp(5), dp(5))
-            background = rounded(if (darkTheme) Color.rgb(27, 31, 49) else Color.rgb(231, 235, 247), 16)
+            background = glassSurface(18, if (darkTheme) Color.rgb(48, 56, 88) else Color.rgb(255, 255, 255))
         }
         fun navigationItem(label: String, target: () -> View?): TextView =
             TextView(this).apply {
@@ -491,13 +491,13 @@ class MainActivity : Activity() {
         val nuggetScroll = buildNuggetScreen()
         val appRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(pageColor)
+            background = glassBackdrop()
         }
         val sectionBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(7), dp(7), dp(7), dp(7))
-            background = rounded(if (darkTheme) Color.rgb(27, 31, 49) else Color.rgb(231, 235, 247), 17)
+            background = glassSurface(22, if (darkTheme) Color.rgb(48, 56, 88) else Color.rgb(255, 255, 255))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
@@ -556,7 +556,7 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(34))
-            setBackgroundColor(pageColor)
+            background = glassBackdrop()
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1487,6 +1487,30 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    // Layered translucent surfaces create a Liquid Glass look without API-31-only blur effects.
+    private fun glassBackdrop(): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            if (darkTheme) intArrayOf(
+                Color.rgb(18, 23, 42), Color.rgb(30, 28, 57), Color.rgb(13, 20, 37)
+            ) else intArrayOf(
+                Color.rgb(239, 244, 255), Color.rgb(230, 235, 251), Color.rgb(246, 241, 255)
+            )
+        )
+
+    private fun glassSurface(radius: Int, tint: Int): GradientDrawable {
+        val alpha = if (darkTheme) 175 else 185
+        val tinted = Color.argb(alpha, Color.red(tint), Color.green(tint), Color.blue(tint))
+        val lower = if (darkTheme) Color.argb(135, 32, 40, 68) else Color.argb(145, 235, 241, 255)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(tinted, lower)
+        ).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), if (darkTheme) Color.argb(185, 164, 181, 232) else Color.argb(230, 255, 255, 255))
+        }
+    }
+
     private fun rounded(color: Int, radius: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
@@ -1499,12 +1523,12 @@ class MainActivity : Activity() {
         setPadding(dp(17), dp(17), dp(17), dp(17))
         background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            if (darkTheme) intArrayOf(Color.rgb(38, 42, 63), Color.rgb(29, 33, 52)) else intArrayOf(Color.argb(247, 255, 255, 255), Color.argb(226, 248, 249, 255))
+            if (darkTheme) intArrayOf(Color.argb(224, 52, 61, 91), Color.argb(190, 29, 36, 61)) else intArrayOf(Color.argb(218, 255, 255, 255), Color.argb(178, 246, 249, 255))
         ).apply {
-            cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), if (darkTheme) Color.rgb(67, 73, 101) else Color.argb(190, 255, 255, 255))
+            cornerRadius = dp(26).toFloat()
+            setStroke(dp(1), if (darkTheme) Color.argb(190, 153, 170, 224) else Color.argb(225, 255, 255, 255))
         }
-        elevation = dp(3).toFloat()
+        elevation = dp(8).toFloat()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(
@@ -1538,10 +1562,10 @@ class MainActivity : Activity() {
         } else {
             GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                if (darkTheme) intArrayOf(Color.rgb(42, 48, 75), Color.rgb(29, 34, 55)) else intArrayOf(Color.WHITE, Color.rgb(239, 242, 251))
+                if (darkTheme) intArrayOf(Color.argb(205, 64, 76, 115), Color.argb(170, 32, 42, 72)) else intArrayOf(Color.argb(210, 255, 255, 255), Color.argb(155, 237, 243, 255))
             ).apply {
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), if (darkTheme) Color.rgb(79, 88, 130) else Color.rgb(222, 227, 243))
+                setStroke(dp(1), if (darkTheme) Color.argb(190, 154, 172, 226) else Color.argb(225, 255, 255, 255))
             }
         }
         background = RippleDrawable(
