@@ -31,7 +31,7 @@ class PosterBoardRestoreDestinationMapperTest {
     fun mapsCollectionsDescriptorForIos1878ToStructure61() {
         val result = PosterBoardRestoreDestinationMapper.map(
             plan(entry("descriptors/OLD-ID/Wallpaper.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)),
-            "18.7.8",
+            "18.7.4",
             uuidFactory = uuidFactory(),
             wallpaperIdFactory = { 12345 }
         )
@@ -55,7 +55,7 @@ class PosterBoardRestoreDestinationMapperTest {
                 entry("photos-descriptors/b/photo.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR),
                 entry("mercury-descriptor/c/Wallpaper.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)
             ),
-            "18.7.8",
+            "18.7.4",
             uuidFactory = uuidFactory(),
             wallpaperIdFactory = { nextId++ }
         )
@@ -74,7 +74,7 @@ class PosterBoardRestoreDestinationMapperTest {
                 "container/Library/Application Support/PRBPosterExtensionDataStore/61/file.bin",
                 PosterBoardRestoreFilePlan.Role.CONTAINER
             )),
-            "18.7.8"
+            "18.7.4"
         )
         assertTrue(result.mappingComplete)
         assertEquals(
@@ -92,7 +92,7 @@ class PosterBoardRestoreDestinationMapperTest {
                 entry("ordered-descriptors/A/one.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR),
                 entry("ordered-descriptors/B/two.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)
             ),
-            "18.7.8",
+            "18.7.4",
             uuidFactory = uuidFactory(),
             orderedStartFactory = { 20_000 }
         )
@@ -101,6 +101,18 @@ class PosterBoardRestoreDestinationMapperTest {
         assertEquals(20_001, ids["A"])
         assertEquals(20_000, ids["B"])
         assertTrue(result.descriptors.all { it.ordered })
+    }
+
+    @Test
+    fun blocksKnownPatchedIos1878BeforePayloadPreparation() {
+        val result = PosterBoardRestoreDestinationMapper.map(
+            plan(entry("descriptors/A/Wallpaper.plist", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)),
+            "18.7.8",
+            uuidFactory = uuidFactory(),
+            wallpaperIdFactory = { 12345 }
+        )
+        assertFalse(result.mappingComplete)
+        assertTrue(result.blockers.any { it.contains("18.7.5–25.x") })
     }
 
     @Test
@@ -128,7 +140,7 @@ class PosterBoardRestoreDestinationMapperTest {
                     PosterBoardRestoreFilePlan.Disposition.BLOCKED_UNKNOWN),
                 entry("../outside.bin", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)
             ),
-            "18.7.8"
+            "18.7.4"
         )
         assertFalse(result.mappingComplete)
         assertTrue(result.blockers.any { it.contains("База данных") })
@@ -143,7 +155,7 @@ class PosterBoardRestoreDestinationMapperTest {
                 entry("descriptors/A/file.bin", PosterBoardRestoreFilePlan.Role.DESCRIPTOR),
                 entry("descriptors/A/file.bin", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)
             ),
-            "18.7.8",
+            "18.7.4",
             uuidFactory = { "not-a-uuid" },
             wallpaperIdFactory = { 12345 }
         )
@@ -161,7 +173,7 @@ class PosterBoardRestoreDestinationMapperTest {
                     PosterBoardRestoreFilePlan.Role.DESCRIPTOR),
                 entry("descriptor/A/ordinary.dat", PosterBoardRestoreFilePlan.Role.DESCRIPTOR)
             ),
-            "18.7.8",
+            "18.7.4",
             uuidFactory = uuidFactory(),
             wallpaperIdFactory = { 12345 }
         )
