@@ -362,9 +362,6 @@ async fn sign_ipa(state: Arc<BridgeState>, command: Command) -> Result<(), Strin
         None::<fn(f32) -> std::future::Ready<()>>,
         None,
         Some(command.udid.trim()),
-        None,
-        None,
-        None,
     ).await.map_err(|e| format!("Подписание IPA не удалось: {e:?}"))?;
 
     let signed_dir = state.root.join("signed");
