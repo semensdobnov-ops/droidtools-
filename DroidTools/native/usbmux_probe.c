@@ -395,8 +395,16 @@ static int lockdown_get_value(libusb_device_handle *handle,
         const char *value_end = value_start ? strstr(value_start + 8, "</string>") : NULL;
         if (value_start && value_end) {
             value_start += 8;
-            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
-                    key, (int)(value_end - value_start), value_start);
+            if (strcmp(key, "UniqueDeviceID") == 0) {
+                int private_length = (int)(value_end - value_start);
+                if (private_length > 128) private_length = 128;
+                fprintf(stdout, "LOCKDOWN_GETVALUE key=UniqueDeviceID value=hidden\n");
+                fprintf(stdout, "DROIDTOOLS_PRIVATE_UDID=%.*s\n",
+                        private_length, value_start);
+            } else {
+                fprintf(stdout, "LOCKDOWN_GETVALUE key=%s value=%.*s\n",
+                        key, (int)(value_end - value_start), value_start);
+            }
             return 0;
         }
         value_start = strstr(value_key, "<integer>");
@@ -1412,8 +1420,13 @@ static int lockdown_tls_get_value(mbedtls_ssl_context *ssl, const char *key) {
         char value[1024];
         lockdown_xml_text(value_start, (size_t)(value_end - value_start),
                           value, sizeof(value));
-        fprintf(stdout, "LOCKDOWN_GETVALUE key=%s type=%s value=%s\n",
-                key, type, value);
+        if (strcmp(key, "UniqueDeviceID") == 0) {
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=UniqueDeviceID value=hidden\n");
+            fprintf(stdout, "DROIDTOOLS_PRIVATE_UDID=%s\n", value);
+        } else {
+            fprintf(stdout, "LOCKDOWN_GETVALUE key=%s type=%s value=%s\n",
+                    key, type, value);
+        }
         return 0;
     }
     if (strstr(value_key, "<true/>") || strstr(value_key, "<true />")) {
@@ -2776,6 +2789,16 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     fprintf(stdout, "LOCKDOWN_DEVICE_PUBLIC_KEY_PLIST_VALID\n");
 
     if (device_action && strcmp(device_action, "prepare") == 0) {
+        /* UDID is readable before pairing on supported iOS builds. Keep it
+           out of the visible log and expose it only through a private bridge
+           line which the Android caller strips before rendering diagnostics. */
+        int private_udid_rc = lockdown_get_value(
+            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            source_port, lockdown_port, &send_seq, &recv_next,
+            &next_lockdown_packet_id, "UniqueDeviceID"
+        );
+        fprintf(stdout, "DROIDTOOLS_PRIVATE_UDID_STATUS=%s\n",
+                private_udid_rc == 0 ? "available" : "unavailable");
         fprintf(stdout, "DEVICE_ACTION_PAIR_RECORD_PREPARATION_READY\n");
         return 0;
     }

@@ -95,7 +95,7 @@ class MainActivity : Activity() {
     private var appleSigningBridge: AppleSigningBridge? = null
     private var appleSigningSessionReady = false
     private var appleSigningBusy = false
-    private var lastDeviceUdid: String? = null
+    @Volatile private var lastDeviceUdid: String? = null
     private var lastDeviceName: String = "iPhone"
     private var lastSignedIpaFile: File? = null
     private var operationDialog: AlertDialog? = null
@@ -1397,6 +1397,21 @@ class MainActivity : Activity() {
     private fun spacedFieldParams() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
     ).apply { topMargin = dp(9) }
+
+    private fun safeNativeProbeLine(line: String): String {
+        return when {
+            line.startsWith("DROIDTOOLS_PRIVATE_UDID=") -> "DROIDTOOLS_PRIVATE_UDID=hidden"
+            line.startsWith("LOCKDOWN_GETVALUE key=UniqueDeviceID") ->
+                "LOCKDOWN_GETVALUE key=UniqueDeviceID value=hidden"
+            else -> line
+        }
+    }
+
+    private fun redactPrivateProbeOutput(output: String): String {
+        return output.lineSequence()
+            .map { safeNativeProbeLine(it) }
+            .joinToString("\n")
+    }
 
     private fun copyIpaToPrivateStorage(uri: Uri, displayName: String): File {
         val root = File(filesDir, "apple-signing/imports")
@@ -2942,9 +2957,10 @@ class MainActivity : Activity() {
                     device,
                     action = "prepare",
                     onOutputLine = { line ->
+                        val displayLine = safeNativeProbeLine(line)
                         val snapshot = synchronized(liveIdentityLines) {
                             if (liveIdentityLines.isNotEmpty()) liveIdentityLines.append('\n')
-                            liveIdentityLines.append(line)
+                            liveIdentityLines.append(displayLine)
                             liveIdentityLines.toString()
                         }
                         runOnUiThread {
@@ -2965,8 +2981,9 @@ class MainActivity : Activity() {
 
             // Keep the UDID only in memory for Apple Personal Team registration.
             // It is never appended to the technical journal by this signing bridge.
-            lastDeviceUdid = Regex("(?m)^LOCKDOWN_GETVALUE key=UniqueDeviceID value=([A-Za-z0-9-]+)$")
+            lastDeviceUdid = Regex("(?m)^DROIDTOOLS_PRIVATE_UDID=([A-Za-z0-9-]{16,128})$")
                 .find(result)?.groupValues?.get(1)
+            result = redactPrivateProbeOutput(result)
             lastDeviceName = Regex("(?m)^LOCKDOWN_GETVALUE key=DeviceName value=(.+)$")
                 .find(result)?.groupValues?.get(1)?.trim()?.take(80)
                 ?.takeIf { it.isNotEmpty() }
@@ -3021,14 +3038,15 @@ class MainActivity : Activity() {
                     }
 
                     val pairingLiveLines = StringBuilder()
-                    val pairingResult = runNativeUsbMuxProbe(
+                    val pairingResultRaw = runNativeUsbMuxProbe(
                         device,
                         prepared.pairRecordXml,
                         prepared.tlsCredentialsPem,
                         onOutputLine = { line ->
+                            val displayLine = safeNativeProbeLine(line)
                             val snapshot = synchronized(pairingLiveLines) {
                                 if (pairingLiveLines.isNotEmpty()) pairingLiveLines.append('\n')
-                                pairingLiveLines.append(line)
+                                pairingLiveLines.append(displayLine)
                                 pairingLiveLines.toString()
                             }
                             runOnUiThread {
@@ -3044,6 +3062,7 @@ class MainActivity : Activity() {
                             }
                         }
                     )
+                    val pairingResult = redactPrivateProbeOutput(pairingResultRaw)
                     secureSessionReady = pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
                     result += "\nPAIRING_ATTEMPT_BEGIN\n" + pairingResult + "\nPAIRING_ATTEMPT_END"
 
