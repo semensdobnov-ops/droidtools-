@@ -868,6 +868,52 @@ class MainActivity : Activity() {
         })
         page.addView(intro, matchWrap())
 
+        page.addView(sectionTitle("Apple Watch SE 2 · PairBack", "WATCH PAIRING COMPATIBILITY"))
+        val watchPairingCard = panel()
+        watchPairingCard.addView(TextView(this).apply {
+            text = "Первоначальное сопряжение с watchOS 26"
+            textSize = 17f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(ink)
+        })
+        watchPairingCard.addView(TextView(this).apply {
+            text = "PairBack включает скрытый Network Relay Pairing на iOS 18. Для SE 2 уже есть успешные пользовательские тесты, но автор указывает поддержку до iOS 18.7.1. Твоя iOS 18.7.8 пока вне этого диапазона."
+            textSize = 12f
+            setTextColor(muted)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setPadding(0, dp(7), 0, dp(11))
+        })
+        val watchPairingResult = TextView(this).apply {
+            text = "Ожидается проверка iPhone SE (2020) · iOS 18.7.8.\nИзменения на iPhone не выполняются."
+            textSize = 13f
+            setTextColor(ink)
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+        watchPairingCard.addView(watchPairingResult)
+        watchPairingCard.addView(actionButton("Проверить PairBack совместимость", true).apply {
+            setOnClickListener {
+                val assessment = WatchPairingCompatibility.assess(lastProductType, lastProductVersion)
+                watchPairingResult.text = assessment.summary +
+                    "\\n\\nApple Watch: SE 2 · предполагаемая watchOS 26\\n" +
+                    "Режим: только чтение · применение отключено."
+                watchPairingResult.setTextColor(
+                    if (assessment.status == WatchPairingCompatibility.Status.READY_FOR_EXPERIMENTAL_REVIEW)
+                        Color.rgb(39, 151, 103)
+                    else if (assessment.status == WatchPairingCompatibility.Status.IOS_VERSION_UNKNOWN)
+                        ink
+                    else Color.rgb(205, 75, 75)
+                )
+            }
+        })
+        watchPairingCard.addView(TextView(this).apply {
+            text = "Защита: DroidTools не запускает DarkSword, не меняет MobileGestalt/NanoRegistry и не сбрасывает сопряжения. Для iOS 18.7.8 применение останется заблокированным, пока не появится проверенный совместимый метод."
+            textSize = 11f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        page.addView(watchPairingCard, matchWrap())
+
         page.addView(sectionTitle("Совместимость устройства", "DEVICE COMPATIBILITY"))
         val compatibilityCard = panel()
         val detectedDevice = TextView(this).apply {
