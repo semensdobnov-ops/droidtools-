@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.55 — native Apple ID 2FA and Personal Team IPA signing
+# [release] DroidTools 0.11.58 — native Apple ID 2FA and Personal Team IPA signing
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -118,7 +118,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.55-Signed-APK
+          name: DroidTools-0.11.58-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -126,10 +126,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.55-preview.{0}', github.run_number) || 'v0.11.55' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.55 Preview {0}', github.run_number) || 'DroidTools 0.11.55' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.58-preview.{0}', github.run_number) || 'v0.11.58' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.58 Preview {0}', github.run_number) || 'DroidTools 0.11.58' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.55: native ARM64 Apple signing bridge, Apple ID sign-in and 2FA, IPA inspection, Nugget/Pocket Poster tools, and USBMux/Lockdown transport. Adds safe TLS record and USBMux TCP sequence diagnostics to identify why the iPhone closes the Lockdown TLS handshake. Lockdown TLS selects RootCertificate + RootPrivateKey and validates the certificate/private-key match before TLS; USBMux retries remain limited to pre-handshake failures. This diagnostic build does not claim TLS success; USB service access remains gated until a real device log confirms LOCKDOWN_TLS_HANDSHAKE_OK. Adds a read-only Apple Watch SE 2 route assessment for PairBack, Nugget/BookRestore, watched jailbreak tweak, and Apple official requirements. For iOS 18.7.8 the known PairBack range and BookRestore path are reported as unsupported, while watched is shown as an unverified jailbreak-dependent alternative. No exploit is launched; no iPhone system files, settings, pairing records, or firmware are changed. USB installation remains gated until a real device log confirms LOCKDOWN_TLS_HANDSHAKE_OK."
+          body: "DroidTools 0.11.58: native ARM64 Apple signing bridge, Apple ID sign-in and 2FA, IPA inspection, Nugget/Pocket Poster tools, and USBMux/Lockdown transport. Adds safe TLS record and USBMux TCP sequence diagnostics to identify why the iPhone closes the Lockdown TLS handshake. Lockdown TLS selects RootCertificate + RootPrivateKey and validates the certificate/private-key match before TLS; USBMux retries remain limited to pre-handshake failures. This diagnostic build adds bounded stop-and-wait retransmission for unacknowledged Lockdown TLS TCP segments and improved ACK/window diagnostics. This is a transport fix candidate and does not claim TLS success; USB service access remains gated until a real device log confirms LOCKDOWN_TLS_HANDSHAKE_OK. Adds a read-only Apple Watch SE 2 route assessment for PairBack, Nugget/BookRestore, watched jailbreak tweak, and Apple official requirements. For iOS 18.7.8 the known PairBack range and BookRestore path are reported as unsupported, while watched is shown as an unverified jailbreak-dependent alternative. No exploit is launched; no iPhone system files, settings, pairing records, or firmware are changed. USB installation remains gated until a real device log confirms LOCKDOWN_TLS_HANDSHAKE_OK."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true

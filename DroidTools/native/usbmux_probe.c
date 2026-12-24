@@ -22,6 +22,7 @@
 #define MUX_PROTOCOL 0x02
 #define RX_CAPACITY 4096
 #define LOCKDOWN_STREAM_CAPACITY (128U * 1024U)
+#define LOCKDOWN_TLS_MAX_TCP_RETRANSMITS 5U
 
 struct rx_state {
     int done;
@@ -772,6 +773,10 @@ struct lockdown_tls_transport {
     uint16_t last_peer_window;
     int peer_ack_valid;
     int peer_window_valid;
+    unsigned char unacked_segment[1200];
+    uint32_t unacked_seq;
+    size_t unacked_length;
+    unsigned int unacked_retransmits;
 };
 
 struct lockdown_tls_session {
@@ -804,6 +809,123 @@ static int lockdown_tcp_seq_after(uint32_t a, uint32_t b) {
     return (int32_t)(a - b) > 0;
 }
 
+/* Apply a peer ACK/window update and trim the retained retransmission segment.
+ * Only ACKs within the sent sequence range are accepted. */
+static void lockdown_tls_update_peer_flow(
+        struct lockdown_tls_transport *transport,
+        uint32_t peer_ack, uint16_t peer_window) {
+    if (!transport || !transport->send_seq ||
+        lockdown_tcp_seq_after(peer_ack, *transport->send_seq))
+        return;
+
+    if (peer_ack == transport->last_peer_ack ||
+        !transport->peer_ack_valid ||
+        lockdown_tcp_seq_after(peer_ack, transport->last_peer_ack)) {
+        transport->last_peer_ack = peer_ack;
+        transport->peer_ack_valid = 1;
+        transport->last_peer_window = peer_window;
+        transport->peer_window_valid = 1;
+    }
+
+    if (transport->unacked_length > 0) {
+        uint32_t acked = peer_ack - transport->unacked_seq;
+        if (acked > 0 && acked < 0x80000000U) {
+            if ((size_t)acked >= transport->unacked_length) {
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_TCP_ACKED seq=%u bytes=%zu ack=%u retransmits=%u\n",
+                        transport->unacked_seq, transport->unacked_length,
+                        peer_ack, transport->unacked_retransmits);
+                transport->unacked_length = 0;
+                transport->unacked_retransmits = 0;
+            } else {
+                size_t partial = (size_t)acked;
+                memmove(transport->unacked_segment,
+                        transport->unacked_segment + partial,
+                        transport->unacked_length - partial);
+                transport->unacked_seq = peer_ack;
+                transport->unacked_length -= partial;
+                transport->unacked_retransmits = 0;
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_TCP_PARTIAL_ACK seq=%u bytes=%zu remaining=%zu\n",
+                        peer_ack, partial, transport->unacked_length);
+            }
+        }
+    }
+
+    fprintf(stdout,
+            "LOCKDOWN_TLS_TCP_FLOW ack=%u window=%u unacked=%zu\n",
+            transport->last_peer_ack, transport->last_peer_window,
+            transport->unacked_length);
+}
+
+/* Emit one TCP data segment. Retransmission reuses the same TCP sequence
+ * number but receives a fresh USBMux packet ID and current TCP ACK. */
+static int lockdown_tls_send_segment_packet(
+        struct lockdown_tls_transport *transport,
+        uint32_t tcp_seq, const unsigned char *data, size_t length) {
+    if (!transport || !data || length == 0 || length > sizeof(transport->unacked_segment))
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+
+    size_t mux_length = 36 + length;
+    unsigned char *packet = (unsigned char *)calloc(1, mux_length);
+    if (!packet) return MBEDTLS_ERR_SSL_ALLOC_FAILED;
+
+    put_be32(packet, 6);
+    put_be32(packet + 4, (uint32_t)mux_length);
+    put_be32(packet + 8, 0xfeedface);
+    fprintf(stdout,
+            "LOCKDOWN_TLS_MUX_TX packet_id=%u tcp_seq=%u tcp_ack=%u bytes=%zu\n",
+            transport->next_mux_packet_id, tcp_seq, *transport->recv_next, length);
+    put_be16(packet + 12, transport->next_mux_packet_id++);
+    put_be16(packet + 14, *transport->peer_mux_tx);
+    put_be16(packet + 16, transport->source_port);
+    put_be16(packet + 18, transport->lockdown_port);
+    put_be32(packet + 20, tcp_seq);
+    put_be32(packet + 24, *transport->recv_next);
+    packet[28] = 0x50;
+    packet[29] = 0x10;
+    put_be16(packet + 30, 0x0200);
+    memcpy(packet + 36, data, length);
+
+    int rc = send_packet(transport->handle, transport->endpoint_out,
+                         packet, (int)mux_length);
+    free(packet);
+    if (rc != 0) {
+        print_libusb_error("send Lockdown TLS TCP payload", rc);
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+    return 0;
+}
+
+/* Retransmit the oldest unacknowledged segment after the USBMux receive wait
+ * expires. TCP sequence numbers are not advanced for retransmissions. */
+static int lockdown_tls_retransmit_unacked(
+        struct lockdown_tls_transport *transport) {
+    if (!transport || transport->unacked_length == 0)
+        return MBEDTLS_ERR_SSL_WANT_WRITE;
+    if (transport->unacked_retransmits >= LOCKDOWN_TLS_MAX_TCP_RETRANSMITS) {
+        fprintf(stdout,
+                "LOCKDOWN_TLS_TCP_RETRANSMIT_LIMIT seq=%u bytes=%zu attempts=%u\n",
+                transport->unacked_seq, transport->unacked_length,
+                transport->unacked_retransmits);
+        return MBEDTLS_ERR_SSL_TIMEOUT;
+    }
+
+    int rc = lockdown_tls_send_segment_packet(
+        transport, transport->unacked_seq,
+        transport->unacked_segment, transport->unacked_length
+    );
+    if (rc != 0) return rc;
+
+    transport->unacked_retransmits++;
+    fprintf(stdout,
+            "LOCKDOWN_TLS_TCP_RETRANSMIT seq=%u bytes=%zu attempt=%u/%u\n",
+            transport->unacked_seq, transport->unacked_length,
+            transport->unacked_retransmits,
+            LOCKDOWN_TLS_MAX_TCP_RETRANSMITS);
+    return MBEDTLS_ERR_SSL_WANT_WRITE;
+}
+
 /* Wait for the peer's advertised TCP window to open. While waiting, preserve
  * any in-order TLS bytes received so the TLS layer can consume them later. */
 static int lockdown_tls_wait_for_send_window(
@@ -819,8 +941,13 @@ static int lockdown_tls_wait_for_send_window(
         );
         if (rc != 0) {
             if (rc == LIBUSB_ERROR_TIMEOUT) {
-                fprintf(stdout, "LOCKDOWN_TLS_WINDOW_WAIT timeout=1 action=retry_write\\n");
-                return MBEDTLS_ERR_SSL_WANT_WRITE;
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_WINDOW_WAIT timeout=1 unacked=%zu action=%s\n",
+                        transport->unacked_length,
+                        transport->unacked_length ? "retransmit" : "retry_write");
+                return transport->unacked_length > 0
+                    ? lockdown_tls_retransmit_unacked(transport)
+                    : MBEDTLS_ERR_SSL_WANT_WRITE;
             }
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
@@ -846,15 +973,7 @@ static int lockdown_tls_wait_for_send_window(
         size_t payload_length = packet_length - payload_offset;
 
         if (flags & 0x04) return MBEDTLS_ERR_SSL_CONN_EOF;
-        if (!lockdown_tcp_seq_after(peer_ack, *transport->send_seq) &&
-            (peer_ack == transport->last_peer_ack ||
-             !transport->peer_ack_valid ||
-             lockdown_tcp_seq_after(peer_ack, transport->last_peer_ack))) {
-            transport->last_peer_ack = peer_ack;
-            transport->peer_ack_valid = 1;
-            transport->last_peer_window = peer_window;
-            transport->peer_window_valid = 1;
-        }
+        lockdown_tls_update_peer_flow(transport, peer_ack, peer_window);
 
         if (payload_length > 0 && peer_seq == *transport->recv_next) {
             size_t remaining = transport->pending_length > transport->pending_offset
@@ -887,8 +1006,10 @@ static int lockdown_tls_wait_for_send_window(
             if (rc != 0) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
 
-        uint32_t outstanding = *transport->send_seq - transport->last_peer_ack;
-        if (transport->peer_ack_valid && transport->peer_window_valid &&
+        uint32_t outstanding = transport->peer_ack_valid
+            ? *transport->send_seq - transport->last_peer_ack : 0;
+        if (transport->unacked_length == 0 &&
+            transport->peer_ack_valid && transport->peer_window_valid &&
             outstanding < transport->last_peer_window)
             return 0;
     }
@@ -897,69 +1018,55 @@ static int lockdown_tls_wait_for_send_window(
 
 static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transport,
                                          const unsigned char *data, size_t length) {
-    const size_t max_segment = 1200;
-    size_t sent = 0;
-    while (sent < length) {
-        size_t available = max_segment;
-        if (transport->peer_ack_valid && transport->peer_window_valid) {
-            uint32_t outstanding = *transport->send_seq - transport->last_peer_ack;
-            if (outstanding >= transport->last_peer_window) {
-                /* A BIO send callback must not turn a temporary closed TCP
-                   window into a fatal TLS error. If this callback has already
-                   sent bytes, return that partial count; MbedTLS will resume
-                   the remaining bytes on its next flush. */
-                if (sent > 0) return (int)sent;
-                int wait_rc = lockdown_tls_wait_for_send_window(transport);
-                if (wait_rc == MBEDTLS_ERR_SSL_WANT_WRITE)
-                    return MBEDTLS_ERR_SSL_WANT_WRITE;
-                if (wait_rc != 0) return wait_rc;
-                outstanding = *transport->send_seq - transport->last_peer_ack;
-            }
-            if (outstanding >= transport->last_peer_window) {
-                if (sent > 0) return (int)sent;
-                return MBEDTLS_ERR_SSL_WANT_WRITE;
-            }
-            available = (size_t)(transport->last_peer_window - outstanding);
-            if (available > max_segment) available = max_segment;
-        }
-        size_t remaining = length - sent;
-        size_t chunk = remaining > available ? available : remaining;
-        if (chunk == 0) {
-            if (sent > 0) return (int)sent;
+    if (!transport || (!data && length) || length > INT_MAX)
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    if (length == 0) return 0;
+    const size_t max_segment = sizeof(transport->unacked_segment);
+
+    /* Stop-and-wait keeps exactly one retransmittable TCP segment in flight.
+       This avoids overwriting bytes that have not yet been acknowledged when
+       the peer advertises a very small receive window. */
+    if (transport->unacked_length > 0) {
+        int wait_rc = lockdown_tls_wait_for_send_window(transport);
+        if (wait_rc != 0) return wait_rc;
+        if (transport->unacked_length > 0)
             return MBEDTLS_ERR_SSL_WANT_WRITE;
-        }
-        size_t mux_length = 36 + chunk;
-        unsigned char *packet = (unsigned char *)calloc(1, mux_length);
-        if (!packet) return sent > 0 ? (int)sent : MBEDTLS_ERR_SSL_ALLOC_FAILED;
-
-        put_be32(packet, 6);
-        put_be32(packet + 4, (uint32_t)mux_length);
-        put_be32(packet + 8, 0xfeedface);
-        fprintf(stdout, "LOCKDOWN_TLS_MUX_TX packet_id=%u tcp_seq=%u tcp_ack=%u bytes=%zu\\n",
-                transport->next_mux_packet_id, *transport->send_seq,
-                *transport->recv_next, chunk);
-        put_be16(packet + 12, transport->next_mux_packet_id++);
-        put_be16(packet + 14, *transport->peer_mux_tx);
-        put_be16(packet + 16, transport->source_port);
-        put_be16(packet + 18, transport->lockdown_port);
-        put_be32(packet + 20, *transport->send_seq);
-        put_be32(packet + 24, *transport->recv_next);
-        packet[28] = 0x50;
-        packet[29] = 0x10;
-        put_be16(packet + 30, 0x0200);
-        memcpy(packet + 36, data + sent, chunk);
-
-        int rc = send_packet(transport->handle, transport->endpoint_out,
-                             packet, (int)mux_length);
-        free(packet);
-        if (rc != 0) {
-            print_libusb_error("send Lockdown TLS TCP payload", rc);
-            return sent > 0 ? (int)sent : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-        }
-        *transport->send_seq += (uint32_t)chunk;
-        sent += chunk;
     }
-    return (int)sent;
+
+    size_t available = max_segment;
+    if (transport->peer_ack_valid && transport->peer_window_valid) {
+        uint32_t outstanding = *transport->send_seq - transport->last_peer_ack;
+        if (outstanding >= transport->last_peer_window) {
+            int wait_rc = lockdown_tls_wait_for_send_window(transport);
+            if (wait_rc != 0) return wait_rc;
+            outstanding = *transport->send_seq - transport->last_peer_ack;
+        }
+        if (outstanding >= transport->last_peer_window)
+            return MBEDTLS_ERR_SSL_WANT_WRITE;
+        available = (size_t)(transport->last_peer_window - outstanding);
+        if (available > max_segment) available = max_segment;
+    }
+
+    size_t chunk = length < available ? length : available;
+    if (chunk == 0) return MBEDTLS_ERR_SSL_WANT_WRITE;
+
+    uint32_t segment_seq = *transport->send_seq;
+    int rc = lockdown_tls_send_segment_packet(
+        transport, segment_seq, data, chunk
+    );
+    if (rc != 0) return rc;
+
+    memcpy(transport->unacked_segment, data, chunk);
+    transport->unacked_seq = segment_seq;
+    transport->unacked_length = chunk;
+    transport->unacked_retransmits = 0;
+    *transport->send_seq += (uint32_t)chunk;
+
+    fprintf(stdout,
+            "LOCKDOWN_TLS_TCP_SEGMENT_QUEUED seq=%u bytes=%zu window=%u\n",
+            segment_seq, chunk,
+            transport->peer_window_valid ? transport->last_peer_window : 0);
+    return (int)chunk;
 }
 static int lockdown_tls_net_send(void *context, const unsigned char *buffer,
                                  size_t length) {
@@ -1030,15 +1137,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
-        if (!lockdown_tcp_seq_after(peer_ack, *transport->send_seq) &&
-            (peer_ack == transport->last_peer_ack ||
-             !transport->peer_ack_valid ||
-             lockdown_tcp_seq_after(peer_ack, transport->last_peer_ack))) {
-            transport->last_peer_ack = peer_ack;
-            transport->peer_ack_valid = 1;
-            transport->last_peer_window = peer_window;
-            transport->peer_window_valid = 1;
-        }
+        lockdown_tls_update_peer_flow(transport, peer_ack, peer_window);
         fprintf(stdout,
                 "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u peer_ack=%u expected_seq=%u peer_window=%u flags=0x%02x payload=%zu\n",
                 get_be16(frame + 12), peer_seq, peer_ack,
@@ -1345,6 +1444,16 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
             continue;
         char error_description[256] = {0};
         mbedtls_strerror(rc, error_description, sizeof(error_description));
+        if (rc == MBEDTLS_ERR_SSL_TIMEOUT &&
+            session->transport.unacked_length > 0) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TCP_ACK_TIMEOUT seq=%u bytes=%zu retries=%u\n",
+                    session->transport.unacked_seq,
+                    session->transport.unacked_length,
+                    session->transport.unacked_retransmits);
+            fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_TCP_ACK_TIMEOUT\n");
+            return rc;
+        }
         fprintf(stdout,
                 "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_HANDSHAKE_ERROR code=%d detail=%s\n",
                 rc, error_description[0] ? error_description : "no MbedTLS description");
