@@ -43,7 +43,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108; private const val REQUEST_IPA_SIGNING = 4109; private const val REQUEST_EXPORT_SIGNED_IPA = 4110 }
+    companion object { private const val REQUEST_POSTERBOARD_PACKAGE = 4107; private const val REQUEST_BACKUP_MANIFEST = 4108; private const val REQUEST_IPA_SIGNING = 4109; private const val REQUEST_EXPORT_SIGNED_IPA = 4110; private const val REQUEST_EXPORT_LOG = 4112 }
     private lateinit var usbManager: UsbManager
     private lateinit var status: TextView
     private lateinit var deviceInfo: TextView
@@ -505,6 +505,16 @@ class MainActivity : Activity() {
             }
         }
         infoCard.addView(logToggle, matchWrap())
+        infoCard.addView(actionButton("Скачать журнал (.txt)", true).apply {
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "DroidTools-diagnostic-log.txt")
+                }
+                startActivityForResult(intent, REQUEST_EXPORT_LOG)
+            }
+        }, spacedButtonParams())
         infoCard.addView(actionButton("Скопировать технический журнал", false).apply {
             setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1136,6 +1146,21 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
+        if (requestCode == REQUEST_EXPORT_LOG) {
+            val report = buildSafeLogExport(deviceInfo.text.toString())
+            ioExecutor.execute {
+                val result = try {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(report)
+                    } ?: throw IllegalStateException("Не удалось открыть выбранное место сохранения.")
+                    "Журнал сохранён в TXT."
+                } catch (error: Exception) {
+                    "Не удалось сохранить журнал: " + (error.message ?: error.javaClass.simpleName)
+                }
+                runOnUiThread { status.text = result }
+            }
+            return
+        }
         if (requestCode == REQUEST_EXPORT_SIGNED_IPA) {
             val signed = lastSignedIpaFile
             if (signed == null || !signed.isFile) {
@@ -1466,6 +1491,33 @@ class MainActivity : Activity() {
     private fun spacedFieldParams() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
     ).apply { topMargin = dp(9) }
+
+    private fun buildSafeLogExport(raw: String): String {
+        val maxChars = 512 * 1024
+        val bounded = raw.takeLast(maxChars)
+        val sensitiveLine = Regex(
+            "(?i)(UDID|UniqueDeviceID|HostID|SystemBUID|SERIALNUMBER|SERIAL_NUMBER|ECID|PRIVATE_KEY|PAIR_RECORD|DEVICE_PUBLIC_KEY_BASE64)"
+        )
+        val secretValue = Regex("(?i)(value=|=|:)([^\\s]+)")
+        val cleaned = bounded.lineSequence().map { line ->
+            when {
+                sensitiveLine.containsMatchIn(line) -> line.substringBefore("=")
+                    .substringBefore(" value=") + "=<redacted>"
+                Regex("(?i)(-----BEGIN .*PRIVATE KEY-----|-----BEGIN CERTIFICATE-----)").containsMatchIn(line) ->
+                    "<cryptographic material redacted>"
+                else -> line
+            }
+        }.toList()
+        return buildString {
+            append("DroidTools diagnostic journal\\n")
+            append("Exported: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())).append('\\n')
+            append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\\n')
+            append("App version: ").append(packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown").append('\\n')
+            append("Privacy: device identifiers and key material are redacted.\\n\\n")
+            cleaned.forEach { append(it).append('\\n') }
+            if (raw.length > maxChars) append("\\n[Earlier log content omitted to keep the export manageable.]\\n")
+        }
+    }
 
     private fun safeNativeProbeLine(line: String): String {
         return when {
