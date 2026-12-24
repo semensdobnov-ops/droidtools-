@@ -854,7 +854,7 @@ static int lockdown_tls_wait_for_send_window(
             size_t remaining = transport->pending_length > transport->pending_offset
                 ? transport->pending_length - transport->pending_offset : 0;
             if (remaining + payload_length > sizeof(transport->pending))
-                return MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL;
+                return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
             if (remaining > 0)
                 memmove(transport->pending,
                         transport->pending + transport->pending_offset, remaining);
