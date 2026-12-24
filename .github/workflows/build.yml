@@ -1,4 +1,4 @@
-# [release] DroidTools 0.11.54 — native Apple ID 2FA and Personal Team IPA signing
+# [release] DroidTools 0.11.55 — native Apple ID 2FA and Personal Team IPA signing
 # [release] DroidTools 0.11.39 — Lockdown domain isolation fix
 name: Build DroidTools APK (3uTools + Nugget)
 
@@ -118,7 +118,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.54-Signed-APK
+          name: DroidTools-0.11.55-Signed-APK
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
@@ -126,10 +126,10 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.54-preview.{0}', github.run_number) || 'v0.11.54' }}
-          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.54 Preview {0}', github.run_number) || 'DroidTools 0.11.54' }}
+          tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.55-preview.{0}', github.run_number) || 'v0.11.55' }}
+          name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('DroidTools 0.11.55 Preview {0}', github.run_number) || 'DroidTools 0.11.55' }}
           prerelease: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' }}
-          body: "DroidTools 0.11.54: native ARM64 Apple ID signing bridge based on isideload 0.4.6. Supports Apple ID sign-in, trusted-device/SMS 2FA, verifies Xcode Free Provisioning (Personal Team) and refuses paid/company teams, and registers only a connected iPhone after explicit confirmation. Signs the selected IPA locally with a development certificate and provisioning profiles and exports the resulting IPA. Signing progress is reported, temporary extracted/signed bundles are removed after export or failure, and TMPDIR is restricted to the app's private no-backup directory. The Apple ID password and 2FA code are not stored; the session remains in memory. Anisette uses an HTTPS service for machine-generated headers and never receives the Apple ID password. USB installation remains gated until Lockdown TLS is verified. The IPA inspector and saved-pairing changes are retained. No iOS settings or firmware are changed."
+          body: "DroidTools 0.11.55: native ARM64 Apple signing bridge based on isideload 0.4.6, Apple ID sign-in and 2FA, IPA inspection, Nugget/Pocket Poster tools, and USBMux/Lockdown transport. Lockdown TLS selects RootCertificate + RootPrivateKey and validates the certificate/private-key match before starting TLS; USBMux retries remain limited to pre-handshake failures. Adds a read-only Apple Watch SE 2 / PairBack compatibility panel. PairBack application is intentionally disabled when the connected iPhone/iOS combination is outside its published support range; no DarkSword exploit is launched and no iPhone system files, settings, pairing records, or firmware are changed. USB installation remains gated until a real device log confirms LOCKDOWN_TLS_HANDSHAKE_OK."
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
