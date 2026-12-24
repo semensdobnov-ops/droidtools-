@@ -788,10 +788,10 @@ static void lockdown_tls_log_record(const char *direction,
     unsigned int version = ((unsigned int)data[1] << 8) | data[2];
     unsigned int record_length = ((unsigned int)data[3] << 8) | data[4];
     fprintf(stdout,
-            "LOCKDOWN_TLS_RECORD direction=%s type=%u version=0x%04x record_bytes=%u available=%zu\\n",
+            "LOCKDOWN_TLS_RECORD direction=%s type=%u version=0x%04x record_bytes=%u available=%zu\n",
             direction, type, version, record_length, length);
     if (type == 21 && length >= 7) {
-        fprintf(stdout, "LOCKDOWN_TLS_ALERT direction=%s level=%u description=%u\\n",
+        fprintf(stdout, "LOCKDOWN_TLS_ALERT direction=%s level=%u description=%u\n",
                 direction, data[5], data[6]);
     }
 }
@@ -901,7 +901,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
         fprintf(stdout,
-                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u tcp_ack=%u expected_seq=%u flags=0x%02x payload=%zu\\n",
+                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u tcp_ack=%u expected_seq=%u flags=0x%02x payload=%zu\n",
                 get_be16(frame + 12), peer_seq, peer_ack,
                 *transport->recv_next, flags, payload_length);
         if (payload_length > 0)
