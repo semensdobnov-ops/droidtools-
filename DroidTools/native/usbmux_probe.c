@@ -1129,7 +1129,8 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     }
 
     rc = mbedtls_pk_check_pair(&session->client_certificate.pk,
-                               &session->client_private_key);
+                               &session->client_private_key,
+                               mbedtls_ctr_drbg_random, &session->ctr_drbg);
     if (rc != 0) {
         fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CERT_KEY_MISMATCH code=%d\n", rc);
         return rc;
