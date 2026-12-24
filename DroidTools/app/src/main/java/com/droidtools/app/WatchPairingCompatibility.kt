@@ -2,7 +2,9 @@ package com.droidtools.app
 
 /**
  * Read-only compatibility assessment for first-time Apple Watch pairing.
- * This deliberately does not invoke exploits or write to an iPhone.
+ *
+ * The assessment distinguishes published support from unverified alternatives.
+ * It deliberately does not invoke exploits, install tweaks, or write to an iPhone.
  */
 internal object WatchPairingCompatibility {
     enum class Status {
@@ -21,55 +23,104 @@ internal object WatchPairingCompatibility {
     )
 
     private const val EXPECTED_PRODUCT_TYPE = "iPhone12,8" // iPhone SE (2020)
-    private const val MIN_IOS = "18.0"
-    private const val MAX_TESTED_IOS = "18.7.1"
+    private const val MIN_PAIRBACK_IOS = "17.0"
+    private const val MAX_PAIRBACK_IOS = "18.7.1"
+    private const val BOOKRESTORE_PATCHED_FROM = "18.7.5"
 
     fun assess(productType: String?, iosVersion: String?): Assessment {
-        if (iosVersion.isNullOrBlank()) {
-            return Assessment(
+        val primary = when {
+            iosVersion.isNullOrBlank() -> Assessment(
                 Status.IOS_VERSION_UNKNOWN,
-                "Версия iOS не определена. Подключи iPhone и обнови сведения устройства. Никаких изменений не выполнено.",
+                "Версия iOS не определена. Подключи iPhone и обнови сведения устройства.",
                 productType,
                 iosVersion
             )
-        }
 
-        if (productType != null && productType != EXPECTED_PRODUCT_TYPE) {
-            return Assessment(
+            productType != null && productType != EXPECTED_PRODUCT_TYPE -> Assessment(
                 Status.UNSUPPORTED_DEVICE,
-                "Обнаружена модель $productType. Этот профиль проверки рассчитан на iPhone SE (2020), iPhone12,8. Применение заблокировано.",
+                "Обнаружена модель $productType. Этот профиль рассчитан на iPhone SE (2020), iPhone12,8.",
                 productType,
                 iosVersion
             )
-        }
 
-        if (productType == null) {
-            return Assessment(
+            productType == null -> Assessment(
                 Status.DEVICE_UNKNOWN,
-                "Модель iPhone не определена. Подключи устройство по USB и обнови сведения. Применение заблокировано.",
+                "Модель iPhone не определена. Подключи устройство по USB и обнови сведения.",
                 null,
                 iosVersion
             )
-        }
 
-        val parsed = parseVersion(iosVersion)
-        val min = parseVersion(MIN_IOS)!!
-        val max = parseVersion(MAX_TESTED_IOS)!!
-        if (parsed == null || compareVersions(parsed, min) < 0 || compareVersions(parsed, max) > 0) {
-            return Assessment(
+            isWithinPairBackRange(iosVersion) -> Assessment(
+                Status.READY_FOR_EXPERIMENTAL_REVIEW,
+                "iPhone SE (2020) · iOS $iosVersion попадает в опубликованный диапазон PairBack. Это только предварительный допуск к изучению метода, а не гарантия сопряжения.",
+                productType,
+                iosVersion
+            )
+
+            else -> Assessment(
                 Status.UNSUPPORTED_IOS_VERSION,
-                "iOS $iosVersion находится вне заявленного диапазона PairBack 0.1.3 (iOS 18.0–18.7.1). Для iOS 18.7.8 метод не подтверждён; запуск эксплойта и запись системных файлов отключены.",
+                "iOS $iosVersion находится за пределами опубликованного диапазона PairBack ($MIN_PAIRBACK_IOS–$MAX_PAIRBACK_IOS). Это не означает, что все альтернативы исключены.",
                 productType,
                 iosVersion
             )
         }
 
-        return Assessment(
-            Status.READY_FOR_EXPERIMENTAL_REVIEW,
-            "iPhone SE (2020) · iOS $iosVersion попадает в заявленный диапазон PairBack. Это не подтверждает совместимость конкретной модели и не разрешает применение. Сначала требуется отдельная проверка отката и безопасности.",
-            productType,
-            iosVersion
+        return primary.copy(
+            summary = primary.summary + alternativeRoutesSummary(productType, iosVersion)
         )
+    }
+
+    private fun alternativeRoutesSummary(productType: String?, iosVersion: String?): String {
+        val parsed = iosVersion?.let(::parseVersion)
+        val pairBackSupported = parsed != null &&
+            compareVersions(parsed, parseVersion(MIN_PAIRBACK_IOS)!!) >= 0 &&
+            compareVersions(parsed, parseVersion(MAX_PAIRBACK_IOS)!!) <= 0
+        val bookRestorePatched = parsed != null &&
+            compareVersions(parsed, parseVersion(BOOKRESTORE_PATCHED_FROM)!!) >= 0
+
+        return buildString {
+            append("\n\nПроверка возможных способов:")
+            append("\n1. PairBack: ")
+            append(
+                if (pairBackSupported) {
+                    "версия iOS в заявленном диапазоне $MIN_PAIRBACK_IOS–$MAX_PAIRBACK_IOS; конкретное сочетание iPhone/Watch всё равно требует отдельной проверки."
+                } else {
+                    "не подходит для этой версии iOS: опубликованный верхний предел — $MAX_PAIRBACK_IOS. DarkSword не запускается."
+                }
+            )
+
+            append("\n2. Nugget / BookRestore: ")
+            append(
+                when {
+                    iosVersion.isNullOrBlank() ->
+                        "нужна точная версия iOS; применение не выполняется."
+                    bookRestorePatched ->
+                        "на iOS $iosVersion механизм BookRestore закрыт начиная с $BOOKRESTORE_PATCHED_FROM; запись NanoRegistry через этот путь не предлагается."
+                    else ->
+                        "потенциальный путь изменения флагов, но поддержка именно этого сочетания watchOS и iPhone не доказана; автоматическое применение отключено."
+                }
+            )
+
+            append("\n3. watched (jailbreak-tweak): ")
+            append(
+                if (productType == EXPECTED_PRODUCT_TYPE) {
+                    "требует jailbreak на самом iPhone. Для iPhone SE (2020) + iOS $iosVersion + watchOS 26 подтверждённого успешного теста не найдено."
+                } else {
+                    "требует jailbreak на самом iPhone и отдельной проверки модели; совместимость с watchOS 26 не подтверждена."
+                }
+            )
+
+            append("\n4. Штатный способ Apple: iOS 18.7.8 не соответствует требованию iOS 26 для официального обновления до watchOS 26 на поддерживаемом iPhone.")
+
+            append("\n\nИтог: это диагностическая оценка, а не реальная попытка Bluetooth-сопряжения. DroidTools не изменяет MobileGestalt/NanoRegistry, не устанавливает tweak, не запускает эксплойт и не сбрасывает PairRecord.")
+        }
+    }
+
+    private fun isWithinPairBackRange(value: String): Boolean {
+        val parsed = parseVersion(value) ?: return false
+        val min = parseVersion(MIN_PAIRBACK_IOS)!!
+        val max = parseVersion(MAX_PAIRBACK_IOS)!!
+        return compareVersions(parsed, min) >= 0 && compareVersions(parsed, max) <= 0
     }
 
     private fun parseVersion(value: String): List<Int>? {
