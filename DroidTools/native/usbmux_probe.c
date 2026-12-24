@@ -1131,10 +1131,10 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     rc = mbedtls_pk_check_pair(&session->client_certificate.pk,
                                &session->client_private_key);
     if (rc != 0) {
-        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CERT_KEY_MISMATCH code=%d\\n", rc);
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CERT_KEY_MISMATCH code=%d\n", rc);
         return rc;
     }
-    fprintf(stdout, "LOCKDOWN_TLS_CERT_KEY_MATCH_OK identity=RootCertificate+RootPrivateKey\\n");
+    fprintf(stdout, "LOCKDOWN_TLS_CERT_KEY_MATCH_OK identity=RootCertificate+RootPrivateKey\n");
 
     rc = mbedtls_ssl_config_defaults(
         &session->config, MBEDTLS_SSL_IS_CLIENT,
