@@ -1128,15 +1128,23 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return rc;
     }
 
+    rc = mbedtls_pk_check_pair(&session->client_certificate.pk,
+                               &session->client_private_key);
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_CERT_KEY_MISMATCH code=%d\\n", rc);
+        return rc;
+    }
+    fprintf(stdout, "LOCKDOWN_TLS_CERT_KEY_MATCH_OK identity=RootCertificate+RootPrivateKey\\n");
+
     rc = mbedtls_ssl_config_defaults(
         &session->config, MBEDTLS_SSL_IS_CLIENT,
         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT
     );
     if (rc == 0) {
         mbedtls_ssl_conf_rng(&session->config, mbedtls_ctr_drbg_random, &session->ctr_drbg);
-        /* The PEM adapter supplies the paired host leaf certificate and its
-           matching private key as the TLS client identity. Lockdown's peer
-           certificate is not PKI-verified, matching the pairing transport. */
+        /* The PairRecord adapter supplies RootCertificate and RootPrivateKey
+           as the TLS client identity, matching libimobiledevice's Lockdown path.
+           Lockdown's peer certificate is not PKI-verified by this transport. */
         mbedtls_ssl_conf_authmode(&session->config, MBEDTLS_SSL_VERIFY_NONE);
         rc = mbedtls_ssl_conf_own_cert(
             &session->config, &session->client_certificate,
