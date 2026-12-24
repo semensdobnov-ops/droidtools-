@@ -9,6 +9,7 @@ internal object WatchPairingCompatibility {
         READY_FOR_EXPERIMENTAL_REVIEW,
         UNSUPPORTED_IOS_VERSION,
         UNSUPPORTED_DEVICE,
+        DEVICE_UNKNOWN,
         IOS_VERSION_UNKNOWN
     }
 
@@ -42,6 +43,15 @@ internal object WatchPairingCompatibility {
             )
         }
 
+        if (productType == null) {
+            return Assessment(
+                Status.DEVICE_UNKNOWN,
+                "Модель iPhone не определена. Подключи устройство по USB и обнови сведения. Применение заблокировано.",
+                null,
+                iosVersion
+            )
+        }
+
         val parsed = parseVersion(iosVersion)
         val min = parseVersion(MIN_IOS)!!
         val max = parseVersion(MAX_TESTED_IOS)!!
@@ -57,7 +67,7 @@ internal object WatchPairingCompatibility {
         return Assessment(
             Status.READY_FOR_EXPERIMENTAL_REVIEW,
             "iPhone SE (2020) · iOS $iosVersion попадает в заявленный диапазон PairBack. Это не подтверждает совместимость конкретной модели и не разрешает применение. Сначала требуется отдельная проверка отката и безопасности.",
-            productType ?: EXPECTED_PRODUCT_TYPE,
+            productType,
             iosVersion
         )
     }
