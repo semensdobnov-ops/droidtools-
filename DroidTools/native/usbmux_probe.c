@@ -15,6 +15,9 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/error.h>
+#if defined(MBEDTLS_DEBUG_C)
+#include <mbedtls/debug.h>
+#endif
 
 #define APPLE_VID 0x05ac
 #define MUX_CLASS 0xff
@@ -940,7 +943,26 @@ static int lockdown_tls_wait_for_send_window(
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
 
-        if (flags & 0x04) return MBEDTLS_ERR_SSL_CONN_EOF;
+        fprintf(stdout,
+                "LOCKDOWN_TLS_WINDOW_RX packet_id=%u seq=%u ack=%u expected_seq=%u window_raw=%u window_bytes=%u flags=0x%02x payload=%zu\n",
+                get_be16(frame + 12), peer_seq, peer_ack,
+                *transport->recv_next, peer_window_raw, peer_window,
+                flags, payload_length);
+        if (payload_length > 0)
+            lockdown_tls_log_record("RX_WINDOW", frame + payload_offset, payload_length);
+        if (flags & 0x04) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TCP_RST source=%u destination=%u seq=%u ack=%u flags=0x%02x\n",
+                    get_be16(frame + 16), get_be16(frame + 18),
+                    peer_seq, peer_ack, flags);
+            return MBEDTLS_ERR_SSL_CONN_EOF;
+        }
+        if (flags & 0x01) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TCP_FIN source=%u destination=%u seq=%u ack=%u flags=0x%02x\n",
+                    get_be16(frame + 16), get_be16(frame + 18),
+                    peer_seq, peer_ack, flags);
+        }
         lockdown_tls_update_peer_flow(transport, peer_ack, peer_window);
 
         if (payload_length > 0 && peer_seq == *transport->recv_next) {
@@ -1120,8 +1142,17 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
         }
         if (flags & 0x04) {
-            fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT_TCP_RESET\n");
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TRANSPORT_TCP_RESET packet_id=%u seq=%u ack=%u expected_seq=%u window_raw=%u flags=0x%02x\n",
+                    get_be16(frame + 12), peer_seq, peer_ack,
+                    *transport->recv_next, peer_window_raw, flags);
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+        if (flags & 0x01) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_TRANSPORT_TCP_FIN packet_id=%u seq=%u ack=%u expected_seq=%u payload=%zu\n",
+                    get_be16(frame + 12), peer_seq, peer_ack,
+                    *transport->recv_next, payload_length);
         }
 
         /* TCP sequence numbers cover payload bytes first and FIN afterwards.
@@ -1254,6 +1285,18 @@ static void lockdown_tls_session_free(struct lockdown_tls_session *session) {
     mbedtls_entropy_free(&session->entropy);
 }
 
+#if defined(MBEDTLS_DEBUG_C)
+static void lockdown_tls_mbedtls_debug(void *context, int level,
+                                       const char *file, int line,
+                                       const char *message) {
+    (void)context;
+    fprintf(stdout, "LOCKDOWN_TLS_MBEDTLS level=%d source=%s:%d %s",
+            level, file ? file : "?", line,
+            message ? message : "");
+    fflush(stdout);
+}
+#endif
+
 static int lockdown_tls_enable(struct lockdown_tls_session *session,
                                libusb_device_handle *handle,
                                uint8_t endpoint_in, uint8_t endpoint_out,
@@ -1377,6 +1420,11 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
            as the TLS client identity, matching libimobiledevice's Lockdown path.
            Lockdown's peer certificate is not PKI-verified by this transport. */
         mbedtls_ssl_conf_authmode(&session->config, MBEDTLS_SSL_VERIFY_NONE);
+#if defined(MBEDTLS_DEBUG_C)
+        mbedtls_ssl_conf_dbg(&session->config, lockdown_tls_mbedtls_debug, NULL);
+        mbedtls_debug_set_threshold(3);
+        fprintf(stdout, "LOCKDOWN_TLS_MBEDTLS_DEBUG_ENABLED threshold=3\n");
+#endif
         rc = mbedtls_ssl_conf_own_cert(
             &session->config, &session->client_certificate,
             &session->client_private_key
