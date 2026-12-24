@@ -1408,7 +1408,7 @@ class MainActivity : Activity() {
                 val lastError = event.optString("lastError").takeIf { it.isNotBlank() && it != "null" }
                 twoFactorMessageView?.text = buildString {
                     append(if (event.optBoolean("sms")) "Apple отправила SMS-код." else "Подтверди вход кодом с доверенного устройства.")
-                    if (lastError != null) append("\\n").append(lastError)
+                    if (lastError != null) append("\n").append(lastError)
                 }
                 twoFactorSmsOptions?.removeAllViews()
                 val numbers = event.optJSONArray("numbers")
@@ -1458,10 +1458,10 @@ class MainActivity : Activity() {
                 val signed = lastSignedIpaFile
                 ipaSigningStatusView?.text = if (signed != null) {
                     "IPA успешно подписан для " + event.optString("teamName", "Personal Team") +
-                        "\\nРазмер: " + event.optLong("size") + " байт" +
-                        "\\nСрок профиля Personal Team: обычно 7 дней." +
-                        "\\nФайл готов к экспорту: " + signed.name +
-                        "\\nУстановка на iPhone пока не запускалась."
+                        "\nРазмер: " + event.optLong("size") + " байт" +
+                        "\nСрок профиля Personal Team: обычно 7 дней." +
+                        "\nФайл готов к экспорту: " + signed.name +
+                        "\nУстановка на iPhone пока не запускалась."
                 } else {
                     "Подписание завершилось, но готовый файл не найден во внутреннем хранилище."
                 }
@@ -1498,7 +1498,6 @@ class MainActivity : Activity() {
         val sensitiveLine = Regex(
             "(?i)(UDID|UniqueDeviceID|HostID|SystemBUID|SERIALNUMBER|SERIAL_NUMBER|ECID|PRIVATE_KEY|PAIR_RECORD|DEVICE_PUBLIC_KEY_BASE64)"
         )
-        val secretValue = Regex("(?i)(value=|=|:)([^\\s]+)")
         val cleaned = bounded.lineSequence().map { line ->
             when {
                 sensitiveLine.containsMatchIn(line) -> line.substringBefore("=")
@@ -1509,13 +1508,13 @@ class MainActivity : Activity() {
             }
         }.toList()
         return buildString {
-            append("DroidTools diagnostic journal\\n")
-            append("Exported: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())).append('\\n')
-            append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\\n')
-            append("App version: ").append(packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown").append('\\n')
-            append("Privacy: device identifiers and key material are redacted.\\n\\n")
-            cleaned.forEach { append(it).append('\\n') }
-            if (raw.length > maxChars) append("\\n[Earlier log content omitted to keep the export manageable.]\\n")
+            append("DroidTools diagnostic journal\n")
+            append("Exported: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())).append('\n')
+            append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
+            append("App version: ").append(packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown").append('\n')
+            append("Privacy: device identifiers and key material are redacted.\n\n")
+            cleaned.forEach { append(it).append('\n') }
+            if (raw.length > maxChars) append("\n[Earlier log content omitted to keep the export manageable.]\n")
         }
     }
 
