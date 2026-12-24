@@ -868,7 +868,7 @@ class MainActivity : Activity() {
         })
         page.addView(intro, matchWrap())
 
-        page.addView(sectionTitle("Apple Watch SE 2 · PairBack", "WATCH PAIRING COMPATIBILITY"))
+        page.addView(sectionTitle("Apple Watch SE 2 · Совместимость", "WATCH PAIRING COMPATIBILITY"))
         val watchPairingCard = panel()
         watchPairingCard.addView(TextView(this).apply {
             text = "Первоначальное сопряжение с watchOS 26"
@@ -877,7 +877,7 @@ class MainActivity : Activity() {
             setTextColor(ink)
         })
         watchPairingCard.addView(TextView(this).apply {
-            text = "PairBack включает скрытый Network Relay Pairing на iOS 18. Для SE 2 уже есть успешные пользовательские тесты, но автор указывает поддержку до iOS 18.7.1. Твоя iOS 18.7.8 пока вне этого диапазона."
+            text = "Проверяем несколько путей: PairBack, Nugget/BookRestore и альтернативный tweak watched. У каждого отдельные ограничения; эта диагностика не запускает эксплойты и не меняет настройки iPhone."
             textSize = 12f
             setTextColor(muted)
             setLineSpacing(dp(4).toFloat(), 1f)
@@ -890,7 +890,7 @@ class MainActivity : Activity() {
             setLineSpacing(dp(4).toFloat(), 1f)
         }
         watchPairingCard.addView(watchPairingResult)
-        watchPairingCard.addView(actionButton("Проверить PairBack совместимость", true).apply {
+        watchPairingCard.addView(actionButton("Проверить все способы сопряжения", true).apply {
             setOnClickListener {
                 val assessment = WatchPairingCompatibility.assess(lastProductType, lastProductVersion)
                 watchPairingResult.text = assessment.summary +
