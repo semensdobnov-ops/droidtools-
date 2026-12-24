@@ -768,6 +768,8 @@ struct lockdown_tls_transport {
     size_t pending_length;
     size_t pending_offset;
     int nonblocking_reads;
+    uint32_t last_peer_ack;
+    uint16_t last_peer_window;
 };
 
 struct lockdown_tls_session {
@@ -897,13 +899,16 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
 
         uint32_t peer_seq = get_be32(frame + 20);
         uint32_t peer_ack = get_be32(frame + 24);
+        uint16_t peer_window = get_be16(frame + 30);
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
+        transport->last_peer_ack = peer_ack;
+        transport->last_peer_window = peer_window;
         fprintf(stdout,
-                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u tcp_ack=%u expected_seq=%u flags=0x%02x payload=%zu\n",
+                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u peer_ack=%u expected_seq=%u peer_window=%u flags=0x%02x payload=%zu\n",
                 get_be16(frame + 12), peer_seq, peer_ack,
-                *transport->recv_next, flags, payload_length);
+                *transport->recv_next, peer_window, flags, payload_length);
         if (payload_length > 0)
             lockdown_tls_log_record("RX", frame + payload_offset, payload_length);
         if (get_be16(frame + 16) != transport->lockdown_port ||
