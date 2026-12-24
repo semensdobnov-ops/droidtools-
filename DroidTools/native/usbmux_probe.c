@@ -780,6 +780,22 @@ struct lockdown_tls_session {
     mbedtls_pk_context client_private_key;
 };
 
+static void lockdown_tls_log_record(const char *direction,
+                                     const unsigned char *data, size_t length) {
+    if (!direction || !data || length < 5) return;
+    unsigned int type = data[0];
+    if (type < 20 || type > 24) return;
+    unsigned int version = ((unsigned int)data[1] << 8) | data[2];
+    unsigned int record_length = ((unsigned int)data[3] << 8) | data[4];
+    fprintf(stdout,
+            "LOCKDOWN_TLS_RECORD direction=%s type=%u version=0x%04x record_bytes=%u available=%zu\\n",
+            direction, type, version, record_length, length);
+    if (type == 21 && length >= 7) {
+        fprintf(stdout, "LOCKDOWN_TLS_ALERT direction=%s level=%u description=%u\\n",
+                direction, data[5], data[6]);
+    }
+}
+
 static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transport,
                                          const unsigned char *data, size_t length) {
     const size_t max_segment = 1200;
@@ -827,6 +843,7 @@ static int lockdown_tls_net_send(void *context, const unsigned char *buffer,
     if (!transport || (!buffer && length) || length > INT_MAX)
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     if (length == 0) return 0;
+    lockdown_tls_log_record("TX", buffer, length);
     int rc = lockdown_tls_send_tcp_payload(transport, buffer, length);
     return rc == 0 ? (int)length : rc;
 }
@@ -879,9 +896,16 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         }
 
         uint32_t peer_seq = get_be32(frame + 20);
+        uint32_t peer_ack = get_be32(frame + 24);
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
+        fprintf(stdout,
+                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u tcp_ack=%u expected_seq=%u flags=0x%02x payload=%zu\\n",
+                get_be16(frame + 12), peer_seq, peer_ack,
+                *transport->recv_next, flags, payload_length);
+        if (payload_length > 0)
+            lockdown_tls_log_record("RX", frame + payload_offset, payload_length);
         if (get_be16(frame + 16) != transport->lockdown_port ||
             get_be16(frame + 18) != transport->source_port) {
             fprintf(stdout,
