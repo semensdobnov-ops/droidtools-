@@ -23,6 +23,12 @@ class WatchPairingCompatibilityTest {
     }
 
     @Test
+    fun requiresDetectedDeviceModel() {
+        val result = WatchPairingCompatibility.assess(null, "18.6.2")
+        assertEquals(WatchPairingCompatibility.Status.DEVICE_UNKNOWN, result.status)
+    }
+
+    @Test
     fun reportsUnknownVersion() {
         val result = WatchPairingCompatibility.assess("iPhone12,8", null)
         assertEquals(WatchPairingCompatibility.Status.IOS_VERSION_UNKNOWN, result.status)
