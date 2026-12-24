@@ -894,7 +894,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val assessment = WatchPairingCompatibility.assess(lastProductType, lastProductVersion)
                 watchPairingResult.text = assessment.summary +
-                    "\\n\\nApple Watch: SE 2 · предполагаемая watchOS 26\\n" +
+                    "\n\nApple Watch: SE 2 · предполагаемая watchOS 26\n" +
                     "Режим: только чтение · применение отключено."
                 watchPairingResult.setTextColor(
                     if (assessment.status == WatchPairingCompatibility.Status.READY_FOR_EXPERIMENTAL_REVIEW)
