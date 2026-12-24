@@ -148,11 +148,10 @@ internal object PairRecordStore {
     }
 
     /**
-     * Lockdown TLS authenticates the host with HostCertificate and
-     * HostPrivateKey. RootCertificate is the issuer/CA, not the TLS client
-     * identity. Reject legacy records whose host certificate cannot be used
-     * for TLS client authentication, then regenerate them with the same
-     * HostID/SystemBUID.
+     * Validate the stored host leaf certificate before reusing a PairRecord.
+     * The TLS adapter itself uses RootCertificate + RootPrivateKey as the
+     * client identity, matching libimobiledevice. If a legacy host leaf is
+     * malformed, regenerate the record while preserving HostID/SystemBUID.
      */
     private fun hostCertificateSupportsTlsClientSignature(encoded: ByteArray): Boolean = try {
         val certificate = CertificateFactory.getInstance("X.509")
