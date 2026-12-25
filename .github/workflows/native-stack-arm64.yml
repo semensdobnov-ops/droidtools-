@@ -9,6 +9,7 @@ on:
       - ".github/workflows/native-stack-arm64.yml"
       - "DroidTools/app/src/main/java/com/droidtools/app/UpstreamUsbMuxdController.kt"
       - "DroidTools/app/src/main/java/com/droidtools/app/MainActivity.kt"
+      - "scripts/usbmuxd-list-devices.c"
   workflow_dispatch:
 
 permissions:
@@ -52,6 +53,7 @@ jobs:
           cp "$OUT/BUILD-REPORT.txt" "$ASSETS/BUILD-REPORT.txt"
           cp "$OUT/SOURCE_VERSIONS.txt" "$ASSETS/SOURCE_VERSIONS.txt"
           test -s "$ASSETS/bin/usbmuxd"
+          test -s "$ASSETS/bin/droidtools-usbmuxd-list"
           test -s "$ASSETS/lib/libusb1.0.so"
           test -s "$ASSETS/lib/libusbmuxd-2.0.so"
           test -s "$ASSETS/lib/libplist-2.0.so"
@@ -131,6 +133,7 @@ jobs:
           APK="DroidTools/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/usbmuxd'
+          unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/droidtools-usbmuxd-list'
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusbmuxd-2.0.so'
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusb1.0.so'
           echo "Debug APK contains the upstream ARM64 usbmuxd runtime."
