@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: droidtools-native-stack-${{ github.ref }}
+  group: droidtools-native-stack-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
