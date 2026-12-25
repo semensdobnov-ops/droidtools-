@@ -1,0 +1,76 @@
+# DroidTools native stack migration
+
+Status: planning baseline; no runtime behavior is changed by this document.
+
+## Current architecture
+
+- Android UI and orchestration live in Kotlin.
+- `UsbMuxClient.kt` performs a small USBMux VERSION/SETUP probe through Android USB Host APIs.
+- `native/usbmux_probe.c` is a large, custom USBMux fake-TCP, Lockdown, pairing, and mbedTLS implementation.
+- The native probe is built as an ARM64 executable with ndk-build and launched by the app through the existing privileged execution path.
+- The Apple signing bridge is a separate Rust executable and is not part of the USB transport.
+
+## Target architecture
+
+Use upstream, license-compatible components instead of reproducing proprietary 3uTools code:
+
+1. **USB transport / usbmuxd boundary**
+   - Keep Android USB permission and device selection in Kotlin.
+   - Provide a supported USB backend to an Android ARM64 build of usbmuxd/libusbmuxd.
+   - Expose the usbmuxd socket/API to higher layers; do not make libimobiledevice speak directly to the Android USB Host API.
+2. **Apple protocol services**
+   - Use libimobiledevice for Lockdown, pairing records, service startup, AFC, diagnostics, and MobileBackup2 where supported.
+   - Use libplist for Apple property-list encoding/decoding.
+   - Use libimobiledevice-glue and other upstream dependencies at pinned revisions.
+3. **Application integration**
+   - Add a narrow Kotlin-facing native API for device discovery, pair/validate, start service, and structured diagnostics.
+   - Preserve existing Kotlin UI, PairRecord storage, backup workflows, IPA signing, Nugget/Pocket Poster features, and the current app package identity.
+4. **Migration safety**
+   - Keep the current probe available behind a diagnostic fallback until the upstream path passes the same physical-device tests.
+   - Never run the old and new transports against the same USB interface simultaneously.
+   - Do not remove the current TLS diagnostic path until the new transport proves Lockdown TLS and service startup on a real device.
+
+## Required implementation phases
+
+### Phase 0 — inventory and reproducible baseline
+- Record the current native build inputs, app launch contract, and device-test checkpoints.
+- Preserve a known-good release artifact and branch head.
+- Confirm the current build workflow before changing native dependencies.
+
+### Phase 1 — upstream Android cross-build
+- Pin upstream source versions/commits and record licenses.
+- Cross-compile libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, and libimobiledevice for `arm64-v8a`.
+- Resolve Android-specific libc, threading, socket, USB, and crypto dependencies.
+- Add smoke tests that load each library and report its version/build metadata.
+
+### Phase 2 — usbmuxd on Android
+- Implement or adapt the USB backend so usbmuxd can claim the iPhone usbmux interface using the app's existing USB permission/privilege model.
+- Validate daemon lifecycle, device attach/detach, socket permissions, and reconnect behavior.
+- Verify USBMux VERSION, device list, and Connect operations before enabling Lockdown.
+
+### Phase 3 — Lockdown replacement
+- Route QueryType, Pair, ValidatePair, StartSession, and StartService through libimobiledevice.
+- Import/export PairRecords without exposing private keys in logs.
+- Compare structured results with the current probe on the target iPhone.
+
+### Phase 4 — service migration
+- Move AFC and MobileBackup2 service connections to upstream APIs incrementally.
+- Preserve the existing Kotlin backup and restore UI until protocol parity is demonstrated.
+- Keep Nugget/Pocket Poster and Apple signing code isolated from the transport migration.
+
+### Phase 5 — cutover
+- Require successful physical-device checks for USBMux, pairing, TLS session, service startup, read-only diagnostics, and backup smoke tests.
+- Make the upstream transport the default only after those checks pass.
+- Retain a reversible fallback for one preview cycle.
+
+## Acceptance gates
+
+- ARM64 libraries and daemon build reproducibly in CI.
+- No proprietary 3uTools source or binaries are copied.
+- All upstream licenses and notices are included in the APK/source distribution.
+- A real iPhone completes USBMux discovery, Lockdown pairing/validation, StartSession/TLS, and at least one read-only service request.
+- Existing APK signing and Nugget/Pocket Poster regression tests remain green.
+
+## Important constraint
+
+`libimobiledevice` is not a drop-in replacement for the current executable: it normally relies on a usbmuxd service/socket. The Android USB host transport and usbmuxd lifecycle must be solved first. A build that merely links libimobiledevice but cannot reach the phone is not a successful migration.
