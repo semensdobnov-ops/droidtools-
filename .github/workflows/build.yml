@@ -59,7 +59,6 @@ jobs:
             -DANDROID_PLATFORM=26 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-            -DCMAKE_C_FLAGS=-DMBEDTLS_DEBUG_C \
             -DENABLE_PROGRAMS=OFF \
             -DENABLE_TESTING=OFF \
             -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
