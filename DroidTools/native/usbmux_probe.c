@@ -15,6 +15,7 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/error.h>
+#include <mbedtls/version.h>
 #if defined(MBEDTLS_DEBUG_C)
 #include <mbedtls/debug.h>
 #endif
@@ -771,6 +772,8 @@ struct lockdown_tls_transport {
     size_t pending_length;
     size_t pending_offset;
     int nonblocking_reads;
+    int peer_fin_received;
+    int peer_fin_eof_reported;
     uint32_t last_peer_ack;
     uint32_t last_peer_window;
     int peer_ack_valid;
@@ -959,9 +962,9 @@ static int lockdown_tls_wait_for_send_window(
         }
         if (flags & 0x01) {
             fprintf(stdout,
-                    "LOCKDOWN_TLS_TCP_FIN source=%u destination=%u seq=%u ack=%u flags=0x%02x\n",
+                    "LOCKDOWN_TLS_TCP_FIN source=%u destination=%u seq=%u ack=%u flags=0x%02x payload=%zu expected_seq=%u\n",
                     get_be16(frame + 16), get_be16(frame + 18),
-                    peer_seq, peer_ack, flags);
+                    peer_seq, peer_ack, flags, payload_length, *transport->recv_next);
         }
         lockdown_tls_update_peer_flow(transport, peer_ack, peer_window);
 
@@ -982,7 +985,28 @@ static int lockdown_tls_wait_for_send_window(
 
         if (flags & 0x01) {
             uint32_t fin_seq = peer_seq + (uint32_t)payload_length;
-            if (fin_seq == *transport->recv_next) *transport->recv_next += 1;
+            if (fin_seq == *transport->recv_next) {
+                *transport->recv_next += 1;
+                transport->peer_fin_received = 1;
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_PEER_FIN accepted=1 source=send_window fin_seq=%u next_seq=%u payload=%zu\n",
+                        fin_seq, *transport->recv_next, payload_length);
+            } else {
+                const char *reason = lockdown_tcp_seq_after(fin_seq, *transport->recv_next)
+                    ? "out_of_order" : "duplicate";
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_PEER_FIN accepted=0 source=send_window reason=%s fin_seq=%u next_seq=%u payload=%zu\n",
+                        reason, fin_seq, *transport->recv_next, payload_length);
+                rc = send_mux_tcp(
+                    transport->handle, transport->endpoint_out,
+                    transport->next_mux_packet_id++,
+                    *transport->peer_mux_tx, transport->source_port,
+                    transport->lockdown_port, *transport->send_seq,
+                    *transport->recv_next, 0x10
+                );
+                if (rc != 0) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+                continue;
+            }
         }
 
         if (payload_length > 0 || (flags & 0x01)) {
@@ -994,6 +1018,14 @@ static int lockdown_tls_wait_for_send_window(
                 *transport->recv_next, 0x10
             );
             if (rc != 0) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+
+        if (transport->peer_fin_received) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_BIO_SEND_CLOSED source=peer_fin unacked=%zu pending=%zu\n",
+                    transport->unacked_length,
+                    transport->pending_length - transport->pending_offset);
+            return MBEDTLS_ERR_SSL_CONN_EOF;
         }
 
         uint32_t outstanding = transport->peer_ack_valid
@@ -1011,6 +1043,10 @@ static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transpor
     if (!transport || (!data && length) || length > INT_MAX)
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     if (length == 0) return 0;
+    if (transport->peer_fin_received) {
+        fprintf(stdout, "LOCKDOWN_TLS_BIO_SEND_CLOSED source=peer_fin\n");
+        return MBEDTLS_ERR_SSL_CONN_EOF;
+    }
     const size_t max_segment = sizeof(transport->unacked_segment);
 
     /* Stop-and-wait keeps exactly one retransmittable TCP segment in flight.
@@ -1090,6 +1126,15 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
             transport->pending_length = 0;
         }
         return (int)copied;
+    }
+    if (transport->peer_fin_received) {
+        if (!transport->peer_fin_eof_reported) {
+            fprintf(stdout,
+                    "LOCKDOWN_TLS_BIO_RECV_EOF source=tcp_fin pending=0 next_seq=%u\n",
+                    *transport->recv_next);
+            transport->peer_fin_eof_reported = 1;
+        }
+        return 0;
     }
 
     unsigned char frame[RX_CAPACITY];
@@ -1184,7 +1229,16 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
             uint32_t fin_seq = peer_seq + (uint32_t)payload_length;
             if (fin_seq == *transport->recv_next) {
                 *transport->recv_next += 1;
-            } else if (fin_seq > *transport->recv_next) {
+                transport->peer_fin_received = 1;
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_PEER_FIN accepted=1 source=recv fin_seq=%u next_seq=%u payload=%zu\n",
+                        fin_seq, *transport->recv_next, payload_length);
+            } else {
+                const char *reason = lockdown_tcp_seq_after(fin_seq, *transport->recv_next)
+                    ? "out_of_order" : "duplicate";
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_PEER_FIN accepted=0 source=recv reason=%s fin_seq=%u next_seq=%u payload=%zu\n",
+                        reason, fin_seq, *transport->recv_next, payload_length);
                 rc = send_mux_tcp(transport->handle, transport->endpoint_out,
                                   transport->next_mux_packet_id++,
                                   *transport->peer_mux_tx, transport->source_port,
@@ -1219,7 +1273,15 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
             }
             return (int)copied;
         }
-        if (flags & 0x01) return 0;
+        if (transport->peer_fin_received) {
+            if (!transport->peer_fin_eof_reported) {
+                fprintf(stdout,
+                        "LOCKDOWN_TLS_BIO_RECV_EOF source=tcp_fin pending=0 next_seq=%u\n",
+                        *transport->recv_next);
+                transport->peer_fin_eof_reported = 1;
+            }
+            return 0;
+        }
     }
     return transport->nonblocking_reads ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_SSL_TIMEOUT;
 }
@@ -1448,8 +1510,15 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     mbedtls_ssl_set_bio(&session->ssl, &session->transport,
                         lockdown_tls_net_send, lockdown_tls_net_recv, NULL);
 
+    fprintf(stdout, "LOCKDOWN_TLS_CONFIG backend=mbedtls version=%s profile=default\n",
+            MBEDTLS_VERSION_STRING);
     for (int attempt = 0; attempt < 12; ++attempt) {
         rc = mbedtls_ssl_handshake(&session->ssl);
+        fprintf(stdout,
+                "LOCKDOWN_TLS_HANDSHAKE_STEP attempt=%d rc=%d peer_fin=%d pending=%zu unacked=%zu\n",
+                attempt + 1, rc, session->transport.peer_fin_received,
+                session->transport.pending_length - session->transport.pending_offset,
+                session->transport.unacked_length);
         if (rc == 0) {
             fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_OK version=%s cipher=%s\n",
                     mbedtls_ssl_get_version(&session->ssl),
