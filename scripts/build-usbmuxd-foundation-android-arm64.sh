@@ -87,6 +87,31 @@ build_autotools "$SRC/libusbmuxd" --without-inotify
 # and the upstream glue library. Android will launch it manually (no systemd).
 git clone --quiet --depth 1 --branch 1.1.1 https://github.com/libimobiledevice/usbmuxd.git "$SRC/usbmuxd"
 printf 'usbmuxd 1.1.1\n' | tee -a "$OUT/SOURCE_VERSIONS.txt"
+
+# Android does not guarantee /var/run. Keep the upstream protocol implementation,
+# but let the daemon use a private app-writable Unix socket and PID-file path.
+python3 - "$SRC/usbmuxd/src/main.c" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+needle = """\tparse_opts(argc, argv);"""
+replacement = """\tconst char *socket_override = getenv("USBMUXD_SOCKET_PATH");
+\tconst char *lockfile_override = getenv("USBMUXD_LOCKFILE");
+\tif (socket_override && *socket_override) {
+\t\tsocket_path = socket_override;
+\t}
+\tif (lockfile_override && *lockfile_override) {
+\t\tlockfile = lockfile_override;
+\t}
+
+\tparse_opts(argc, argv);"""
+if source.count(needle) != 1:
+    raise SystemExit("Could not locate usbmuxd main() option initialization")
+path.write_text(source.replace(needle, replacement))
+PY
+
 (
   cd "$SRC/usbmuxd"
   ./autogen.sh --host="$HOST" --prefix="$PREFIX" --without-preflight --without-systemd
