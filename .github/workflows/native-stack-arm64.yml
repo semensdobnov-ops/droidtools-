@@ -7,6 +7,8 @@ on:
     paths:
       - "scripts/build-usbmuxd-foundation-android-arm64.sh"
       - ".github/workflows/native-stack-arm64.yml"
+      - "DroidTools/app/src/main/java/com/droidtools/app/UpstreamUsbMuxdController.kt"
+      - "DroidTools/app/src/main/java/com/droidtools/app/MainActivity.kt"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +20,7 @@ concurrency:
 
 jobs:
   build-usbmuxd-foundation:
-    name: Build upstream USBMux components (arm64-v8a)
+    name: Build and package Android ARM64 USBMux stack
     runs-on: ubuntu-latest
     steps:
       - name: Checkout migration branch
@@ -38,6 +40,108 @@ jobs:
         run: |
           chmod +x scripts/build-usbmuxd-foundation-android-arm64.sh
           scripts/build-usbmuxd-foundation-android-arm64.sh
+
+      - name: Stage upstream daemon and libraries as APK assets
+        run: |
+          OUT="DroidTools/native/upstream-artifacts/arm64-v8a"
+          ASSETS="DroidTools/app/src/main/assets/native/upstream/arm64-v8a"
+          mkdir -p "$ASSETS/bin" "$ASSETS/lib" "$ASSETS/licenses"
+          cp -L "$OUT/bin/"* "$ASSETS/bin/"
+          cp -L "$OUT/lib/"*.so* "$ASSETS/lib/"
+          cp -a "$OUT/licenses/." "$ASSETS/licenses/"
+          cp "$OUT/BUILD-REPORT.txt" "$ASSETS/BUILD-REPORT.txt"
+          cp "$OUT/SOURCE_VERSIONS.txt" "$ASSETS/SOURCE_VERSIONS.txt"
+          test -s "$ASSETS/bin/usbmuxd"
+          test -s "$ASSETS/lib/libusb1.0.so"
+          test -s "$ASSETS/lib/libusbmuxd-2.0.so"
+          test -s "$ASSETS/lib/libplist-2.0.so"
+          test -s "$ASSETS/lib/libimobiledevice-glue-1.0.so"
+          echo "Packaged upstream runtime assets:"
+          find "$ASSETS" -type f -printf '%P %s bytes\n' | sort
+
+      - name: Setup Rust toolchain for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build Android ARM64 Apple signing bridge
+        run: |
+          TOOLCHAIN="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          cargo test --manifest-path DroidTools/native/apple-bridge/Cargo.toml
+          env \
+            "CC_aarch64-linux-android=$TOOLCHAIN/aarch64-linux-android26-clang" \
+            "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android26-clang" \
+            "AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar" \
+            cargo build --manifest-path DroidTools/native/apple-bridge/Cargo.toml --release --target aarch64-linux-android
+          mkdir -p DroidTools/app/src/main/jniLibs/arm64-v8a
+          cp DroidTools/native/apple-bridge/target/aarch64-linux-android/release/droidtools-apple-bridge DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
+          chmod 755 DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
+
+      - name: Build existing ARM64 mbedTLS transport
+        run: |
+          git clone --depth 1 --branch v3.6.4 https://github.com/Mbed-TLS/mbedtls.git DroidTools/native/mbedtls
+          git -C DroidTools/native/mbedtls submodule update --init --recursive
+          cmake -S DroidTools/native/mbedtls -B DroidTools/native/mbedtls-build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DENABLE_PROGRAMS=OFF \
+            -DENABLE_TESTING=OFF \
+            -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
+            -DUSE_STATIC_MBEDTLS_LIBRARY=ON
+          cmake --build DroidTools/native/mbedtls-build --config Release --parallel
+          test -s DroidTools/native/mbedtls-build/library/libmbedcrypto.a
+          test -s DroidTools/native/mbedtls-build/library/libmbedx509.a
+          test -s DroidTools/native/mbedtls-build/library/libmbedtls.a
+          mkdir -p DroidTools/app/src/main/assets/native
+          cp DroidTools/native/mbedtls/LICENSE DroidTools/app/src/main/assets/native/LICENSE-MBEDTLS.txt
+
+      - name: Build existing ARM64 USB probe
+        run: |
+          git clone --depth 1 --branch v1.0.30 https://github.com/libusb/libusb.git DroidTools/native/libusb
+          cd DroidTools/native
+          "$ANDROID_HOME/ndk/27.2.12479018/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
+          mkdir -p ../app/src/main/assets/native/arm64-v8a
+          cp libs/arm64-v8a/droidmux_probe ../app/src/main/assets/native/arm64-v8a/droidmux_probe
+          cp libs/arm64-v8a/libusb1.0.so ../app/src/main/assets/native/arm64-v8a/libusb1.0.so
+          cp libusb/COPYING ../app/src/main/assets/native/COPYING-LIBUSB.txt
+          test -s ../app/src/main/assets/native/arm64-v8a/droidmux_probe
+          test -s ../app/src/main/assets/native/arm64-v8a/libusb1.0.so
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run JVM protocol tests
+        run: gradle -p DroidTools testDebugUnitTest
+
+      - name: Build migration debug APK
+        run: gradle -p DroidTools assembleDebug
+
+      - name: Verify packaged upstream USBMux assets
+        run: |
+          APK="DroidTools/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/usbmuxd'
+          unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusbmuxd-2.0.so'
+          unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusb1.0.so'
+          echo "Debug APK contains the upstream ARM64 usbmuxd runtime."
+
+      - name: Upload migration debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DroidTools-0.11.58-usbmuxd-migration-debug
+          path: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload build-only foundation bundle
         uses: actions/upload-artifact@v4
