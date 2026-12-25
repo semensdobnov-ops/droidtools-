@@ -26,6 +26,9 @@
 #define MUX_PROTOCOL 0x02
 #define RX_CAPACITY 4096
 #define LOCKDOWN_STREAM_CAPACITY (128U * 1024U)
+/* Keep each outbound USBMux TCP frame below 512 bytes total:
+ * 36 bytes of MUX/TCP headers plus at most 448 TLS payload bytes. */
+#define LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD 448U
 
 struct rx_state {
     int done;
@@ -1069,7 +1072,9 @@ static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transpor
         fprintf(stdout, "LOCKDOWN_TLS_BIO_SEND_CLOSED source=peer_fin\n");
         return MBEDTLS_ERR_SSL_CONN_EOF;
     }
-    const size_t max_segment = sizeof(transport->unacked_segment);
+    const size_t max_segment = LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD;
+    fprintf(stdout, "LOCKDOWN_TLS_SEGMENT_LIMIT payload=%zu frame_max=%zu\\n",
+            max_segment, max_segment + 36U);
 
     /* Stop-and-wait keeps exactly one retransmittable TCP segment in flight.
        This avoids overwriting bytes that have not yet been acknowledged when
