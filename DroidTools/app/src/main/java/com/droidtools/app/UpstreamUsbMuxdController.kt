@@ -22,6 +22,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
     private val binDir = "$rootDir/bin"
     private val libDir = "$rootDir/lib"
     private val daemonPath = "$binDir/usbmuxd"
+    private val listClientPath = "$binDir/droidtools-usbmuxd-list"
     private val socketPath = "$rootDir/usbmuxd.sock"
     private val lockPath = "$rootDir/usbmuxd.lock"
     private val logPath = "$rootDir/usbmuxd.log"
@@ -32,6 +33,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
         stageAssetDirectory("$assetRoot/lib", File(stagedRoot, "lib"))
 
         val daemonAsset = File(stagedRoot, "bin/usbmuxd").absolutePath
+        val listClientAsset = File(stagedRoot, "bin/droidtools-usbmuxd-list").absolutePath
         val libraryAssetDir = File(stagedRoot, "lib").absolutePath
         val setup = """
             set -e
@@ -44,11 +46,12 @@ internal class UpstreamUsbMuxdController(context: Context) {
               esac
             fi
             cp '$daemonAsset' '$daemonPath'
+            cp '$listClientAsset' '$listClientPath'
             for f in '$libraryAssetDir'/*.so*; do
               [ -f "${'$'}f" ] || continue
               cp "${'$'}f" '$libDir/'
             done
-            chmod 755 '$rootDir' '$binDir' '$daemonPath'
+            chmod 755 '$rootDir' '$binDir' '$daemonPath' '$listClientPath'
             chmod 755 '$binDir/iproxy' 2>/dev/null || true
             chmod 644 '$libDir'/*.so*
             rm -f '$socketPath' '$lockPath'
@@ -85,16 +88,31 @@ internal class UpstreamUsbMuxdController(context: Context) {
                     "USBMuxd завершился при запуске. Журнал:\n${lastLog.takeLast(5000)}"
                 )
             }
-            if (canConnectToSocket()) {
-                val count = Regex("""(\d+)\s+devices?\s+detected""", RegexOption.IGNORE_CASE)
-                    .find(lastLog)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                val status = when (count) {
-                    null -> "Демон запущен, Unix-сокет отвечает. Число устройств пока не попало в журнал."
-                    0 -> "Демон запущен, но libusb пока не обнаружил iPhone."
-                    1 -> "Демон запущен и обнаружил одно устройство Apple."
-                    else -> "Демон запущен и обнаружил устройств Apple: $count."
+            if (canConnectToSocket() && lastLog.contains("Initialization complete")) {
+                val clientResult = runRoot(
+                    "export LD_LIBRARY_PATH='$libDir'; " +
+                        "export USBMUXD_SOCKET_ADDRESS='UNIX:$socketPath'; " +
+                        "exec '$listClientPath'"
+                )
+                if (clientResult.exitCode != 0) {
+                    throw IllegalStateException(
+                        "Демон создал сокет, но libusbmuxd не смог получить список устройств: ${clientResult.output}\n" +
+                            lastLog.takeLast(4000)
+                    )
                 }
-                return StartResult(count, "$status\nSocket: $socketPath\n\n${lastLog.takeLast(5000)}")
+                val count = Regex("""USBMUXD_CLIENT_DEVICES=(\d+)""")
+                    .find(clientResult.output)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: throw IllegalStateException(
+                        "libusbmuxd не вернул число устройств. Ответ: ${clientResult.output}\n" +
+                            lastLog.takeLast(4000)
+                    )
+                val status = when (count) {
+                    0 -> "USBMuxd запущен, libusbmuxd подключился, но iPhone пока не найден."
+                    1 -> "USBMuxd запущен; клиент libusbmuxd видит одно устройство."
+                    else -> "USBMuxd запущен; клиент libusbmuxd видит устройств: $count."
+                }
+                return StartResult(count, "$status\nSocket: $socketPath\n\n" +
+                    clientResult.output + "\n\n" + lastLog.takeLast(4000))
             }
             Thread.sleep(250)
         }
