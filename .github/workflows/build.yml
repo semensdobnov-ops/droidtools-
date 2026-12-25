@@ -49,7 +49,7 @@ jobs:
           chmod 755 DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
           test -s DroidTools/app/src/main/jniLibs/arm64-v8a/libdroidtools_apple_bridge.so
 
-      - name: Build ARM64 mbedTLS
+      - name: Build ARM64 mbedTLS (TLS diagnostics enabled)
         run: |
           git clone --depth 1 --branch v3.6.4 https://github.com/Mbed-TLS/mbedtls.git DroidTools/native/mbedtls
           git -C DroidTools/native/mbedtls submodule update --init --recursive
