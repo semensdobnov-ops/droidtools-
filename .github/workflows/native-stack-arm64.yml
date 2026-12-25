@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: droidtools-native-stack-${{ github.ref }}
@@ -119,18 +119,30 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Prepare persistent signing key
+        env:
+          DROIDTOOLS_KEYSTORE_BASE64: ${{ secrets.DROIDTOOLS_KEYSTORE_BASE64 }}
+          DROIDTOOLS_STORE_PASSWORD: ${{ secrets.DROIDTOOLS_STORE_PASSWORD }}
+          DROIDTOOLS_KEY_PASSWORD: ${{ secrets.DROIDTOOLS_KEY_PASSWORD }}
+        run: |
+          test -n "$DROIDTOOLS_KEYSTORE_BASE64" || (echo "Missing DROIDTOOLS_KEYSTORE_BASE64" && exit 1)
+          test -n "$DROIDTOOLS_STORE_PASSWORD" || (echo "Missing DROIDTOOLS_STORE_PASSWORD" && exit 1)
+          test -n "$DROIDTOOLS_KEY_PASSWORD" || (echo "Missing DROIDTOOLS_KEY_PASSWORD" && exit 1)
+          echo "$DROIDTOOLS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/droidtools-release.jks"
+          echo "DROIDTOOLS_KEYSTORE_FILE=$RUNNER_TEMP/droidtools-release.jks" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_KEY_ALIAS=droidtools" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_STORE_PASSWORD=$DROIDTOOLS_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "DROIDTOOLS_KEY_PASSWORD=$DROIDTOOLS_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Run JVM protocol tests
         run: gradle -p DroidTools testDebugUnitTest
 
-      - name: Build migration debug APK
-        run: gradle -p DroidTools assembleDebug
+      - name: Build signed migration APK
+        run: gradle -p DroidTools assembleRelease
 
       - name: Verify packaged upstream USBMux assets
         run: |
-          APK="DroidTools/app/build/outputs/apk/debug/app-debug.apk"
+          APK="DroidTools/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/usbmuxd'
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/droidtools-usbmuxd-list'
@@ -138,13 +150,31 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusb1.0.so'
           echo "Debug APK contains the upstream ARM64 usbmuxd runtime."
 
-      - name: Upload migration debug APK
+      - name: Upload signed migration APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.58-usbmuxd-migration-debug
-          path: DroidTools/app/build/outputs/apk/debug/app-debug.apk
+          name: DroidTools-0.11.58-usbmuxd-migration-signed-apk
+          path: DroidTools/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish migration preview to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.11.58-usbmuxd-migration.${{ github.run_number }}
+          name: DroidTools 0.11.58 USBMuxd migration ${{ github.run_number }}
+          prerelease: true
+          body: |
+            Experimental DroidTools preview with an opt-in Android ARM64 usbmuxd diagnostic. Packages upstream libusb, libplist, libimobiledevice-glue, libusbmuxd, and usbmuxd, and adds a libusbmuxd ListDevices smoke test against an app-private Unix socket.
+
+            The existing droidmux_probe and Lockdown TLS path remain unchanged. The experimental daemon runs only after the user starts its diagnostic button; while it is active, the old USB probe is paused to avoid competing for the iPhone's USB interface. This preview does not include the full libimobiledevice migration and does not claim that Lockdown TLS or device services are fixed.
+
+            Requires an ARM64 Android device with working root/KernelSU access for the experimental USBMuxd diagnostic.
+          files: DroidTools/app/build/outputs/apk/release/app-release.apk
+          fail_on_unmatched_files: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build-only foundation bundle
         uses: actions/upload-artifact@v4
