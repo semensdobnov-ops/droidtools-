@@ -92,7 +92,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare persistent signing key
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+        if: always()
         env:
           DROIDTOOLS_KEYSTORE_BASE64: ${{ secrets.DROIDTOOLS_KEYSTORE_BASE64 }}
           DROIDTOOLS_STORE_PASSWORD: ${{ secrets.DROIDTOOLS_STORE_PASSWORD }}
@@ -111,11 +111,11 @@ jobs:
         run: gradle -p DroidTools testDebugUnitTest
 
       - name: Build signed release APK
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+        if: always()
         run: gradle -p DroidTools assembleRelease
 
       - name: Upload signed APK artifact
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: DroidTools-0.11.58-Signed-APK
@@ -123,7 +123,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
-        if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')) && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation')
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feature/nugget-android-foundation'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref == 'refs/heads/feature/nugget-android-foundation' && format('v0.11.58-preview.{0}', github.run_number) || 'v0.11.58' }}
