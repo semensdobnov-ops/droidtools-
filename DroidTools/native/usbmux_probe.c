@@ -181,6 +181,9 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
     packet[28] = 0x50;
     packet[29] = flags;
     put_be16(packet + 30, 0x0200);
+    fprintf(stdout,
+            "USBMUX_V2_TX host_tx_seq=%u host_rx_seq=%u tcp_seq=%u tcp_ack=%u flags=0x%02x\\n",
+            mux_tx, mux_rx, tcp_seq, tcp_ack, flags);
     return send_packet(handle, endpoint_out, packet, sizeof(packet));
 }
 /* Read one complete usbmux v2 TCP frame. The device may emit a short
@@ -242,7 +245,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         if (peer_mux_rx_ack) {
             *peer_mux_rx_ack = get_be16(buffer + 14);
             fprintf(stdout,
-                    "USBMUX_V2_RX protocol=%u device_tx_seq=%u device_rx_seq=%u host_rx_seq=%u\\n",
+                    "USBMUX_V2_RX protocol=%u device_tx_seq=%u device_rx_seq=%u host_rx_seq=%u\n",
                     protocol, get_be16(buffer + 12), get_be16(buffer + 14),
                     *peer_mux_rx_ack);
         }
@@ -883,8 +886,9 @@ static int lockdown_tls_send_segment_packet(
     put_be32(packet + 4, (uint32_t)mux_length);
     put_be32(packet + 8, 0xfeedface);
     fprintf(stdout,
-            "LOCKDOWN_TLS_MUX_TX packet_id=%u tcp_seq=%u tcp_ack=%u bytes=%zu\n",
-            transport->next_mux_packet_id, tcp_seq, *transport->recv_next, length);
+            "LOCKDOWN_TLS_MUX_TX host_tx_seq=%u host_rx_seq=%u tcp_seq=%u tcp_ack=%u bytes=%zu\n",
+            transport->next_mux_packet_id, *transport->peer_mux_rx_ack,
+            tcp_seq, *transport->recv_next, length);
     put_be16(packet + 12, transport->next_mux_packet_id++);
     put_be16(packet + 14, *transport->peer_mux_rx_ack);
     put_be16(packet + 16, transport->source_port);
@@ -965,8 +969,8 @@ static int lockdown_tls_wait_for_send_window(
         size_t payload_length = packet_length - payload_offset;
 
         fprintf(stdout,
-                "LOCKDOWN_TLS_WINDOW_RX packet_id=%u seq=%u ack=%u expected_seq=%u window_raw=%u window_bytes=%u flags=0x%02x payload=%zu\n",
-                get_be16(frame + 12), peer_seq, peer_ack,
+                "LOCKDOWN_TLS_WINDOW_RX device_tx_seq=%u device_rx_seq=%u seq=%u ack=%u expected_seq=%u window_raw=%u window_bytes=%u flags=0x%02x payload=%zu\n",
+                get_be16(frame + 12), get_be16(frame + 14), peer_seq, peer_ack,
                 *transport->recv_next, peer_window_raw, peer_window,
                 flags, payload_length);
         if (payload_length > 0)
@@ -1193,8 +1197,8 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         size_t payload_length = packet_length - payload_offset;
         lockdown_tls_update_peer_flow(transport, peer_ack, peer_window);
         fprintf(stdout,
-                "LOCKDOWN_TLS_MUX_RX packet_id=%u tcp_seq=%u peer_ack=%u expected_seq=%u peer_window_raw=%u peer_window_bytes=%u flags=0x%02x payload=%zu\n",
-                get_be16(frame + 12), peer_seq, peer_ack,
+                "LOCKDOWN_TLS_MUX_RX device_tx_seq=%u device_rx_seq=%u tcp_seq=%u peer_ack=%u expected_seq=%u peer_window_raw=%u peer_window_bytes=%u flags=0x%02x payload=%zu\n",
+                get_be16(frame + 12), get_be16(frame + 14), peer_seq, peer_ack,
                 *transport->recv_next, peer_window_raw, peer_window, flags, payload_length);
         if (payload_length > 0)
             lockdown_tls_log_record("RX", frame + payload_offset, payload_length);
