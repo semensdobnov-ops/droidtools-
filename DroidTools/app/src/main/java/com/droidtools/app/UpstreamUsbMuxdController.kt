@@ -182,7 +182,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
         }
     }
 
-    private fun readDaemonLog(): String = runRoot("cat '$logPath' 2>/dev/null || true").output
+    private fun readDaemonLog(): String = runRoot("tail -c 8000 '$logPath' 2>/dev/null || true").output
 
     private data class RootResult(val exitCode: Int, val output: String)
 
