@@ -87,3 +87,23 @@ This makes Android support plausible, but does not prove that the current DroidT
 ## Important constraint
 
 `libimobiledevice` is not a drop-in replacement for the current executable: it normally relies on a usbmuxd service/socket. The Android USB host transport and usbmuxd lifecycle must be solved first. A build that merely links libimobiledevice but cannot reach the phone is not a successful migration.
+
+## Current implementation status (2026-12-25)
+
+- The ARM64 build bundle now contains the upstream `libusb`, `libplist`,
+  `libimobiledevice-glue`, `libusbmuxd`, and `usbmuxd` runtime files.
+- The migration APK workflow stages the daemon and shared libraries under
+  `app/src/main/assets/native/upstream/arm64-v8a`, builds a debug APK, and
+  checks that the key runtime assets are present in the APK.
+- The app includes an opt-in USBMuxd diagnostic controller and a separate
+  button to start/stop it. While it runs, automatic probing through the
+  existing `droidmux_probe` transport is paused to avoid competing for the
+  same iPhone USB interface.
+- This is not yet a full `libimobiledevice` migration. The current bundle
+  does not include `libimobiledevice` itself, and the daemon has not yet been
+  verified on the physical Samsung S25 + iPhone. The next acceptance gate is
+  to confirm that the daemon starts under KernelSU, creates its Unix socket,
+  and discovers the attached iPhone; only then should Lockdown client calls
+  be migrated.
+- The existing TLS implementation and production transport remain unchanged.
+  No TLS-success or device-service capability is claimed by this diagnostic.
