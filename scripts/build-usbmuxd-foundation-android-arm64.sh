@@ -198,14 +198,17 @@ for f in "$OUT/bin/usbmuxd" "$OUT/lib/"*.so*; do
   }
 done
 
-export LD_LIBRARY_PATH="$PREFIX/lib"
-"$OUT/bin/usbmuxd" --help >/dev/null 2>&1 || {
-  echo "usbmuxd help smoke test failed" >&2
-  exit 1
-}
-if [[ -x "$OUT/bin/iproxy" ]]; then
-  "$OUT/bin/iproxy" --help >/dev/null 2>&1 || true
-fi
+# The GitHub Actions runner is x86_64 Linux and cannot execute Android
+# AArch64/Bionic binaries. Validate ELF architecture and dynamic dependencies
+# here; actual daemon startup is intentionally deferred to an Android device.
+for f in "$OUT/bin/usbmuxd" "$OUT/lib/"*.so*; do
+  [[ -f "$f" ]] || continue
+  "$READELF" -d "$f" >/dev/null || {
+    echo "Could not inspect dynamic section: $f" >&2
+    exit 1
+  }
+done
+echo "ELF architecture and dynamic-section checks passed; Android runtime smoke test deferred."
 
 cat > "$OUT/BUILD-REPORT.txt" <<EOF
 DroidTools upstream USBMux foundation
