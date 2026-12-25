@@ -30,6 +30,19 @@ Use upstream, license-compatible components instead of reproducing proprietary 3
    - Never run the old and new transports against the same USB interface simultaneously.
    - Do not remove the current TLS diagnostic path until the new transport proves Lockdown TLS and service startup on a real device.
 
+## Upstream compatibility evidence
+
+- The upstream libimobiledevice documentation lists Android among its tested platforms.
+- The upstream usbmuxd project also lists Android among its tested platforms.
+- The upstream libusbmuxd documentation explicitly says the client library requires a socket provided by a usbmuxd daemon; it is not itself the direct USB transport.
+
+References:
+- https://github.com/libimobiledevice/libimobiledevice
+- https://github.com/libimobiledevice/usbmuxd
+- https://github.com/libimobiledevice/libusbmuxd
+
+This makes Android support plausible, but does not prove that the current DroidTools USB permission/root execution model is compatible. That must be demonstrated by the Android ARM64 build and physical-device tests.
+
 ## Required implementation phases
 
 ### Phase 0 — inventory and reproducible baseline
