@@ -28,7 +28,7 @@
 #define LOCKDOWN_STREAM_CAPACITY (128U * 1024U)
 /* Keep each outbound USBMux TCP frame below 512 bytes total:
  * 36 bytes of MUX/TCP headers plus at most 448 TLS payload bytes. */
-#define LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD 448U
+#define LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD 256U
 
 struct rx_state {
     int done;
@@ -966,7 +966,8 @@ static int lockdown_tls_wait_for_send_window(
         uint32_t peer_seq = get_be32(frame + 20);
         uint32_t peer_ack = get_be32(frame + 24);
         uint16_t peer_window_raw = get_be16(frame + 30);
-        uint32_t peer_window = (uint32_t)peer_window_raw << 8;
+        /* No TCP window-scale option is negotiated in our 20-byte SYN header. */
+        uint32_t peer_window = (uint32_t)peer_window_raw;
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
@@ -1196,7 +1197,8 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         uint32_t peer_seq = get_be32(frame + 20);
         uint32_t peer_ack = get_be32(frame + 24);
         uint16_t peer_window_raw = get_be16(frame + 30);
-        uint32_t peer_window = (uint32_t)peer_window_raw << 8;
+        /* No TCP window-scale option is negotiated in our 20-byte SYN header. */
+        uint32_t peer_window = (uint32_t)peer_window_raw;
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
