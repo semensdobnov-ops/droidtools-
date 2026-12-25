@@ -18,7 +18,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
     private val appContext = context.applicationContext
     private val assetRoot = "native/upstream/arm64-v8a"
     private val stagedRoot = File(appContext.filesDir, assetRoot)
-    private val rootDir = "/data/local/tmp/droidtools-upstream-usbmuxd"
+    private val rootDir = File(appContext.filesDir, "upstream-usbmuxd").absolutePath
     private val binDir = "$rootDir/bin"
     private val libDir = "$rootDir/lib"
     private val daemonPath = "$binDir/usbmuxd"
@@ -29,6 +29,9 @@ internal class UpstreamUsbMuxdController(context: Context) {
 
     @Synchronized
     fun start(): StartResult {
+        if (!File(rootDir).exists() && !File(rootDir).mkdirs()) {
+            throw IllegalStateException("Не удалось создать приватный каталог USBMuxd в filesDir")
+        }
         stageAssetDirectory("$assetRoot/bin", File(stagedRoot, "bin"))
         stageAssetDirectory("$assetRoot/lib", File(stagedRoot, "lib"))
 
