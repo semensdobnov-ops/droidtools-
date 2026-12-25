@@ -1541,9 +1541,10 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         if (rc == MBEDTLS_ERR_SSL_TIMEOUT &&
             session->transport.unacked_length > 0) {
             fprintf(stdout,
-                    "LOCKDOWN_TLS_TCP_ACK_TIMEOUT seq=%u bytes=%zu retries=0 retransmission=disabled\n",
+                    "LOCKDOWN_TLS_TCP_ACK_TIMEOUT seq=%u bytes=%zu retries=%u retransmission=bounded\n",
                     session->transport.unacked_seq,
-                    session->transport.unacked_length);
+                    session->transport.unacked_length,
+                    session->transport.unacked_retries);
             fprintf(stdout, "LOCKDOWN_TLS_HANDSHAKE_FAILED reason=TLS_TCP_ACK_TIMEOUT\n");
             return rc;
         }
