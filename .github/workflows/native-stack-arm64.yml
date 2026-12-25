@@ -1,0 +1,48 @@
+name: Experimental Android ARM64 USBMux foundation
+
+on:
+  push:
+    branches:
+      - migration/libimobiledevice-foundation
+    paths:
+      - "scripts/build-usbmuxd-foundation-android-arm64.sh"
+      - ".github/workflows/native-stack-arm64.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droidtools-native-stack-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-usbmuxd-foundation:
+    name: Build upstream USBMux components (arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout migration branch
+        uses: actions/checkout@v4
+
+      - name: Install Autotools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool-bin pkg-config gettext autopoint make
+
+      - name: Setup Android NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.2.12479018
+
+      - name: Build upstream ARM64 foundation
+        run: |
+          chmod +x scripts/build-usbmuxd-foundation-android-arm64.sh
+          scripts/build-usbmuxd-foundation-android-arm64.sh
+
+      - name: Upload build-only foundation bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidtools-usbmuxd-foundation-arm64
+          path: droidtools-usbmuxd-foundation-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
