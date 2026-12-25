@@ -38,15 +38,15 @@ internal class UpstreamUsbMuxdController(context: Context) {
             mkdir -p '$binDir' '$libDir'
             if [ -s '$lockPath' ]; then
               old_pid="$(cat '$lockPath' 2>/dev/null || true)"
-              case "$old_pid" in
+              case "${'$'}old_pid" in
                 ''|*[!0-9]*) ;;
-                *) if kill -0 "$old_pid" 2>/dev/null; then echo "ALREADY_RUNNING"; exit 0; fi ;;
+                *) if kill -0 "${'$'}old_pid" 2>/dev/null; then echo "ALREADY_RUNNING"; exit 0; fi ;;
               esac
             fi
             cp '$daemonAsset' '$daemonPath'
             for f in '$libraryAssetDir'/*.so*; do
-              [ -f "$f" ] || continue
-              cp "$f" '$libDir/'
+              [ -f "${'$'}f" ] || continue
+              cp "${'$'}f" '$libDir/'
             done
             chmod 755 '$rootDir' '$binDir' '$daemonPath'
             chmod 755 '$binDir/iproxy' 2>/dev/null || true
@@ -55,7 +55,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
         """.trimIndent()
         val setupResult = runRoot(setup)
         if (setupResult.exitCode != 0 && !setupResult.output.contains("ALREADY_RUNNING")) {
-            throw IllegalStateException("Не удалось подготовить ARM64 USBMuxd: \${setupResult.output}")
+            throw IllegalStateException("Не удалось подготовить ARM64 USBMuxd: ${setupResult.output}")
         }
 
         if (!setupResult.output.contains("ALREADY_RUNNING")) {
@@ -68,7 +68,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
             """.trimIndent()
             val launchResult = runRoot(launch)
             if (launchResult.exitCode != 0) {
-                throw IllegalStateException("Не удалось запустить USBMuxd: \${launchResult.output}")
+                throw IllegalStateException("Не удалось запустить USBMuxd: ${launchResult.output}")
             }
         }
 
@@ -82,7 +82,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
             lastLog = readDaemonLog()
             if (!alive) {
                 throw IllegalStateException(
-                    "USBMuxd завершился при запуске. Журнал:\n\${lastLog.takeLast(5000)}"
+                    "USBMuxd завершился при запуске. Журнал:\n${lastLog.takeLast(5000)}"
                 )
             }
             if (canConnectToSocket()) {
@@ -94,12 +94,12 @@ internal class UpstreamUsbMuxdController(context: Context) {
                     1 -> "Демон запущен и обнаружил одно устройство Apple."
                     else -> "Демон запущен и обнаружил устройств Apple: $count."
                 }
-                return StartResult(count, "$status\nSocket: $socketPath\n\n\${lastLog.takeLast(5000)}")
+                return StartResult(count, "$status\nSocket: $socketPath\n\n${lastLog.takeLast(5000)}")
             }
             Thread.sleep(250)
         }
         throw IllegalStateException(
-            "USBMuxd не создал доступный Unix-сокет за 12 секунд.\n\${lastLog.takeLast(5000)}"
+            "USBMuxd не создал доступный Unix-сокет за 12 секунд.\n${lastLog.takeLast(5000)}"
         )
     }
 
@@ -109,15 +109,15 @@ internal class UpstreamUsbMuxdController(context: Context) {
             """
                 if [ -s '$lockPath' ]; then
                   pid="$(cat '$lockPath' 2>/dev/null || true)"
-                  case "$pid" in
+                  case "${'$'}pid" in
                     ''|*[!0-9]*) ;;
-                    *) kill -TERM "$pid" 2>/dev/null || true
+                    *) kill -TERM "${'$'}pid" 2>/dev/null || true
                        i=0
-                       while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do
+                       while kill -0 "${'$'}pid" 2>/dev/null && [ "${'$'}i" -lt 20 ]; do
                          sleep 0.1
                          i=$((i + 1))
                        done
-                       kill -KILL "$pid" 2>/dev/null || true ;;
+                       kill -KILL "${'$'}pid" 2>/dev/null || true ;;
                   esac
                 fi
                 rm -f '$socketPath' '$lockPath'
@@ -125,12 +125,12 @@ internal class UpstreamUsbMuxdController(context: Context) {
             """.trimIndent()
         )
         return if (result.exitCode == 0) result.output.ifBlank { "USBMuxd остановлен." }
-        else "Команда остановки завершилась с кодом \${result.exitCode}: \${result.output}"
+        else "Команда остановки завершилась с кодом ${result.exitCode}: ${result.output}"
     }
 
     private fun stageAssetDirectory(assetPath: String, destination: File) {
         if (!destination.exists() && !destination.mkdirs()) {
-            throw IllegalStateException("Не удалось создать \${destination.absolutePath}")
+            throw IllegalStateException("Не удалось создать ${destination.absolutePath}")
         }
         val entries = appContext.assets.list(assetPath)
             ?: throw IllegalStateException("В APK отсутствует каталог $assetPath")
