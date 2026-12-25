@@ -54,6 +54,10 @@ class MainActivity : Activity() {
     private lateinit var heroDeviceLabel: TextView
     private lateinit var probeButton: Button
     private lateinit var logToggle: Button
+    private var upstreamMuxdButton: Button? = null
+    @Volatile private var upstreamMuxdStarting = false
+    @Volatile private var upstreamMuxdActive = false
+    private val upstreamMuxdController by lazy { UpstreamUsbMuxdController(this) }
     private var logExpanded = false
     private var currentAppleDevice: UsbDevice? = null
     private var infoAttemptedDeviceId: Int? = null
@@ -123,6 +127,11 @@ class MainActivity : Activity() {
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> scanUsb()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    if (upstreamMuxdStarting || upstreamMuxdActive) {
+                        upstreamMuxdStarting = true
+                        upstreamMuxdActive = false
+                        Thread({ try { upstreamMuxdController.stop() } catch (_: Exception) { } }, "DroidTools-upstream-usbmuxd-detach").apply { isDaemon = true; start() }
+                    }
                     dismissOperationProgress()
                     currentAppleDevice = null
                     infoAttemptedDeviceId = null
@@ -166,7 +175,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::usbManager.isInitialized) {
+        if (::usbManager.isInitialized && !upstreamMuxdActive && !upstreamMuxdStarting) {
             usbPollingActive = true
             usbPollHandler.removeCallbacks(usbPollTask)
             scanUsb()
@@ -178,6 +187,17 @@ class MainActivity : Activity() {
         usbPollingActive = false
         usbPollHandler.removeCallbacks(usbPollTask)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        usbPollingActive = false
+        usbPollHandler.removeCallbacks(usbPollTask)
+        if (upstreamMuxdActive || upstreamMuxdStarting) {
+            Thread({
+                try { upstreamMuxdController.stop() } catch (_: Exception) { }
+            }, "DroidTools-upstream-usbmuxd-cleanup").apply { isDaemon = true; start() }
+        }
+        super.onDestroy()
     }
 
     private fun buildUi() {
@@ -535,6 +555,17 @@ class MainActivity : Activity() {
             setOnClickListener { checkAppleMuxInterface() }
         }
         page.addView(probeButton, spacedButtonParams())
+        upstreamMuxdButton = actionButton("Запустить тестовый USBMuxd", false).apply {
+            setOnClickListener { toggleUpstreamUsbMuxd() }
+        }
+        page.addView(upstreamMuxdButton, spacedButtonParams())
+        page.addView(TextView(this).apply {
+            text = "Экспериментальная проверка upstream usbmuxd. На время теста автоматическая проверка DroidTools приостанавливается, чтобы два транспорта не захватывали USB-интерфейс одновременно."
+            textSize = 11f
+            setTextColor(muted)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(6), dp(4), dp(6), dp(10))
+        }, matchWrap())
 
         page.addView(sectionTitle("Подпись iOS-приложений", "FREE APPLE ID SIGNING"))
         val signingCard = panel()
@@ -1988,6 +2019,7 @@ class MainActivity : Activity() {
         tlsCredentialsPem: String,
         onLogLine: ((String) -> Unit)? = null
     ): NativeMobileBackup2Proxy {
+        check(!upstreamMuxdStarting && !upstreamMuxdActive) { "Сначала останови экспериментальный USBMuxd." }
         require(targetProductType == "iPhone12,8" &&
             Regex("\\d+(?:\\.\\d+){1,2}").find(targetProductVersion)?.value == "18.7.8"
         ) {
@@ -2486,7 +2518,93 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun toggleUpstreamUsbMuxd() {
+        if (upstreamMuxdStarting) return
+        if (upstreamMuxdActive) {
+            upstreamMuxdStarting = true
+            upstreamMuxdButton?.isEnabled = false
+            Thread({
+                val result = try { upstreamMuxdController.stop() } catch (error: Exception) {
+                    "Не удалось штатно остановить USBMuxd: ${error.message ?: error.javaClass.simpleName}"
+                }
+                runOnUiThread {
+                    upstreamMuxdActive = false
+                    upstreamMuxdStarting = false
+                    upstreamMuxdButton?.apply {
+                        text = "Запустить тестовый USBMuxd"
+                        isEnabled = true
+                        alpha = 1f
+                    }
+                    status.text = result
+                    deviceInfo.text = result
+                    resumeUsbPollingAfterMuxd()
+                }
+            }, "DroidTools-upstream-usbmuxd-stop").apply { isDaemon = true; start() }
+            return
+        }
+
+        if (infoProbeInProgress) {
+            status.text = "Сначала дождись завершения текущей проверки iPhone."
+            return
+        }
+        if (currentAppleDevice == null) {
+            scanUsb()
+            status.text = "Подключи iPhone по USB перед запуском экспериментального USBMuxd."
+            return
+        }
+
+        upstreamMuxdStarting = true
+        usbPollingActive = false
+        usbPollHandler.removeCallbacks(usbPollTask)
+        setProbeEnabled(false)
+        upstreamMuxdButton?.apply {
+            isEnabled = false
+            text = "Запуск USBMuxd…"
+        }
+        status.text = "Запускаю upstream USBMuxd через KernelSU…"
+        Thread({
+            try {
+                val result = upstreamMuxdController.start()
+                runOnUiThread {
+                    upstreamMuxdStarting = false
+                    upstreamMuxdActive = true
+                    upstreamMuxdButton?.apply {
+                        text = "Остановить тестовый USBMuxd"
+                        isEnabled = true
+                        alpha = 1f
+                    }
+                    status.text = "Экспериментальный USBMuxd запущен. Старый USB-транспорт приостановлен."
+                    deviceInfo.text = result.details
+                }
+            } catch (error: Exception) {
+                val message = "Ошибка запуска upstream USBMuxd: ${error.message ?: error.javaClass.simpleName}"
+                runOnUiThread {
+                    upstreamMuxdStarting = false
+                    upstreamMuxdActive = false
+                    upstreamMuxdButton?.apply {
+                        text = "Запустить тестовый USBMuxd"
+                        isEnabled = true
+                        alpha = 1f
+                    }
+                    status.text = message
+                    deviceInfo.text = message
+                    resumeUsbPollingAfterMuxd()
+                }
+            }
+        }, "DroidTools-upstream-usbmuxd-start").apply { isDaemon = true; start() }
+    }
+
+    private fun resumeUsbPollingAfterMuxd() {
+        if (isFinishing || isDestroyed || upstreamMuxdActive || upstreamMuxdStarting) return
+        usbPollingActive = true
+        usbPollHandler.removeCallbacks(usbPollTask)
+        scanUsb()
+        usbPollHandler.postDelayed(usbPollTask, 1500L)
+    }
+
     private fun scanUsb() {
+        if (upstreamMuxdStarting || upstreamMuxdActive) return
         val devices = usbManager.deviceList.values.toList()
         val apple = devices.firstOrNull { it.vendorId == 0x05AC }
         if (apple == null) {
@@ -2754,6 +2872,7 @@ class MainActivity : Activity() {
         action: String? = null,
         onOutputLine: ((String) -> Unit)? = null
     ): String {
+        check(!upstreamMuxdStarting && !upstreamMuxdActive) { "Сначала останови экспериментальный USBMuxd." }
         require(action == null || action in setOf("prepare", "restart", "shutdown", "recovery", "mobilebackup2_probe")) {
             "Недопустимая команда управления устройством"
         }
