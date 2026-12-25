@@ -130,7 +130,18 @@ class MainActivity : Activity() {
                     if (upstreamMuxdStarting || upstreamMuxdActive) {
                         upstreamMuxdStarting = true
                         upstreamMuxdActive = false
-                        Thread({ try { upstreamMuxdController.stop() } catch (_: Exception) { } }, "DroidTools-upstream-usbmuxd-detach").apply { isDaemon = true; start() }
+                        Thread({
+                            try { upstreamMuxdController.stop() } catch (_: Exception) { }
+                            runOnUiThread {
+                                upstreamMuxdStarting = false
+                                upstreamMuxdButton?.apply {
+                                    text = "Запустить тестовый USBMuxd"
+                                    isEnabled = true
+                                    alpha = 1f
+                                }
+                                resumeUsbPollingAfterMuxd()
+                            }
+                        }, "DroidTools-upstream-usbmuxd-detach").apply { isDaemon = true; start() }
                     }
                     dismissOperationProgress()
                     currentAppleDevice = null
@@ -2567,6 +2578,10 @@ class MainActivity : Activity() {
             try {
                 val result = upstreamMuxdController.start()
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) {
+                        Thread({ try { upstreamMuxdController.stop() } catch (_: Exception) { } }, "DroidTools-upstream-usbmuxd-late-cleanup").apply { isDaemon = true; start() }
+                        return@runOnUiThread
+                    }
                     upstreamMuxdStarting = false
                     upstreamMuxdActive = true
                     upstreamMuxdButton?.apply {
