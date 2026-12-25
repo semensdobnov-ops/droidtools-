@@ -92,7 +92,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare persistent signing key
-        if: always()
         env:
           DROIDTOOLS_KEYSTORE_BASE64: ${{ secrets.DROIDTOOLS_KEYSTORE_BASE64 }}
           DROIDTOOLS_STORE_PASSWORD: ${{ secrets.DROIDTOOLS_STORE_PASSWORD }}
@@ -111,11 +110,9 @@ jobs:
         run: gradle -p DroidTools testDebugUnitTest
 
       - name: Build signed release APK
-        if: always()
         run: gradle -p DroidTools assembleRelease
 
       - name: Upload signed APK artifact
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: DroidTools-0.11.58-Signed-APK
