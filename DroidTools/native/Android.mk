@@ -38,5 +38,5 @@ LOCAL_C_INCLUDES += $(LIBUSB_ROOT)/libusb $(MBEDTLS_ROOT)/include
 LOCAL_SHARED_LIBRARIES += libusb1.0
 LOCAL_STATIC_LIBRARIES += mbedtls mbedx509 mbedcrypto
 LOCAL_LDLIBS += -llog
-LOCAL_CFLAGS += -O2 -Wall -Wextra -Werror=implicit-function-declaration
+LOCAL_CFLAGS += -O2 -Wall -Wextra -DMBEDTLS_DEBUG_C -Werror=implicit-function-declaration
 include $(BUILD_EXECUTABLE)
