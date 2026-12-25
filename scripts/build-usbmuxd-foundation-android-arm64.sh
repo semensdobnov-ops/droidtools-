@@ -181,6 +181,16 @@ if [[ -x "$PREFIX/bin/iproxy" ]]; then
   install -m 755 "$PREFIX/bin/iproxy" "$OUT/bin/iproxy"
 fi
 
+# Build a tiny ARM64 client against the upstream libusbmuxd API. The Android
+# app uses it for a real ListDevices request over the daemon's private socket.
+read -r -a USBMUXD_CFLAGS <<< "$("$PKG_CONFIG" --cflags libusbmuxd-2.0)"
+read -r -a USBMUXD_LIBS <<< "$("$PKG_CONFIG" --libs libusbmuxd-2.0)"
+"$CC" -O2 -fPIE -I"$PREFIX/include" "${USBMUXD_CFLAGS[@]}" \
+  "$ROOT/scripts/usbmuxd-list-devices.c" -L"$PREFIX/lib" \
+  -Wl,-rpath-link,"$PREFIX/lib" "${USBMUXD_LIBS[@]}" \
+  -o "$OUT/bin/droidtools-usbmuxd-list"
+"$STRIP" "$OUT/bin/droidtools-usbmuxd-list"
+
 for item in "libplist:$SRC/libplist" "libimobiledevice-glue:$SRC/libimobiledevice-glue" "libusbmuxd:$SRC/libusbmuxd" "usbmuxd:$SRC/usbmuxd" "libusb:$SRC/libusb"; do
   name="${item%%:*}"
   path="${item#*:}"
@@ -190,7 +200,7 @@ for item in "libplist:$SRC/libplist" "libimobiledevice-glue:$SRC/libimobiledevic
 done
 
 READELF="$TOOLCHAIN/llvm-readelf"
-for f in "$OUT/bin/usbmuxd" "$OUT/lib/"*.so*; do
+for f in "$OUT/bin/usbmuxd" "$OUT/bin/droidtools-usbmuxd-list" "$OUT/lib/"*.so*; do
   [[ -f "$f" ]] || continue
   "$READELF" -h "$f" | grep -q 'AArch64' || {
     echo "Not an AArch64 binary: $f" >&2
@@ -218,7 +228,7 @@ NDK: $NDK_VERSION
 Compiler: $CC
 TLS: unchanged; this phase does not replace the current mbedTLS Lockdown path.
 Runtime integration: NOT ENABLED. This artifact is a build-only validation bundle.
-Built components: libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd.
+Built components: libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, usbmuxd-list client.
 Daemon preflight/systemd integration: disabled; Android launches usbmuxd manually.
 EOF
 
