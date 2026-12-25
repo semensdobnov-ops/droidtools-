@@ -188,7 +188,7 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
  * not be mistaken for a truncated TCP packet. Skip non-TCP mux frames. */
 static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in,
                                unsigned char *buffer, int capacity,
-                               int *transferred, uint16_t *peer_mux_tx,
+                               int *transferred, uint16_t *peer_mux_rx_ack,
                                const char *where, unsigned int timeout_ms,
                                int max_attempts) {
     if (max_attempts <= 0) return LIBUSB_ERROR_INVALID_PARAM;
@@ -237,11 +237,15 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             return LIBUSB_ERROR_IO;
         }
 
-        // USBMux v2 increments its device TX sequence for every mux frame,
-        // including protocol 1 CONTROL notifications. Keep RX sequence current
-        // even when a frame is not TCP, otherwise the next Lockdown payload is
-        // sent with a stale mux acknowledgement and may be silently discarded.
-        if (peer_mux_tx) *peer_mux_tx = get_be16(buffer + 12);
+        // Echo the device's rx_seq field in our next outgoing MUX header.
+        // The device's tx_seq (+12) is its own sequence, not our ACK value.
+        if (peer_mux_rx_ack) {
+            *peer_mux_rx_ack = get_be16(buffer + 14);
+            fprintf(stdout,
+                    "USBMUX_V2_RX protocol=%u device_tx_seq=%u device_rx_seq=%u host_rx_seq=%u\\n",
+                    protocol, get_be16(buffer + 12), get_be16(buffer + 14),
+                    *peer_mux_rx_ack);
+        }
 
         while ((uint32_t)got < declared) {
             int more = 0;
@@ -292,7 +296,7 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
  * not a substitute for pairing: iOS may reject individual keys until paired. */
 static int lockdown_get_value(libusb_device_handle *handle,
                               uint8_t endpoint_in, uint8_t endpoint_out,
-                              uint16_t *peer_mux_tx, uint16_t source_port,
+                              uint16_t *peer_mux_rx_ack, uint16_t source_port,
                               uint16_t lockdown_port, uint32_t *send_seq,
                               uint32_t *recv_next, uint16_t *next_packet_id,
                               const char *key) {
@@ -317,7 +321,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
     put_be32(packet + 4, mux_length);
     put_be32(packet + 8, 0xfeedface);
     put_be16(packet + 12, *next_packet_id);
-    put_be16(packet + 14, *peer_mux_tx);
+    put_be16(packet + 14, *peer_mux_rx_ack);
     put_be16(packet + 16, source_port);
     put_be16(packet + 18, lockdown_port);
     put_be32(packet + 20, *send_seq);
@@ -341,7 +345,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, peer_mux_tx,
+                                  (int)sizeof(response), &transferred, peer_mux_rx_ack,
                                   "read Lockdown GetValue response", 2000U, 16);
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
@@ -351,7 +355,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
         if (packet_length < (uint32_t)(16 + tcp_header_length) ||
             packet_length > (uint32_t)transferred || tcp_header_length < 20)
             return LIBUSB_ERROR_IO;
-        *peer_mux_tx = get_be16(response + 12);
+        *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
         uint8_t flags = response[29];
         size_t offset = 16 + tcp_header_length;
@@ -364,7 +368,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
             stream_length += count;
             *recv_next += (uint32_t)count;
             rc = send_mux_tcp(handle, endpoint_out, *next_packet_id,
-                              *peer_mux_tx, source_port, lockdown_port,
+                              *peer_mux_rx_ack, source_port, lockdown_port,
                               *send_seq, *recv_next, 0x10);
             if (rc != 0) return rc;
             (*next_packet_id)++;
@@ -438,7 +442,7 @@ static int lockdown_get_value(libusb_device_handle *handle,
  * requests still return them on some iOS releases. */
 static int lockdown_probe_known_values(libusb_device_handle *handle,
                                        uint8_t endpoint_in, uint8_t endpoint_out,
-                                       uint16_t *peer_mux_tx, uint16_t source_port,
+                                       uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                        uint16_t lockdown_port, uint32_t *send_seq,
                                        uint32_t *recv_next, uint16_t first_packet_id) {
     static const char *keys[] = {
@@ -462,7 +466,7 @@ static int lockdown_probe_known_values(libusb_device_handle *handle,
     uint16_t packet_id = first_packet_id;
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
         int rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
-                                    peer_mux_tx, source_port, lockdown_port,
+                                    peer_mux_rx_ack, source_port, lockdown_port,
                                     send_seq, recv_next, &packet_id, keys[i]);
         if (rc == 0) successes++;
     }
@@ -474,7 +478,7 @@ static int lockdown_probe_known_values(libusb_device_handle *handle,
 /* Send an arbitrary length-prefixed Lockdown plist and collect one response. */
 static int lockdown_exchange_xml(libusb_device_handle *handle,
                                  uint8_t endpoint_in, uint8_t endpoint_out,
-                                 uint16_t *peer_mux_tx, uint16_t source_port,
+                                 uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                  uint16_t lockdown_port, uint32_t *send_seq,
                                  uint32_t *recv_next, uint16_t *next_packet_id,
                                  const char *plist_xml,
@@ -492,7 +496,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     put_be32(packet + 4, mux_length);
     put_be32(packet + 8, 0xfeedface);
     put_be16(packet + 12, *next_packet_id);
-    put_be16(packet + 14, *peer_mux_tx);
+    put_be16(packet + 14, *peer_mux_rx_ack);
     put_be16(packet + 16, source_port);
     put_be16(packet + 18, lockdown_port);
     put_be32(packet + 20, *send_seq);
@@ -517,7 +521,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 48; ++attempt) {
         int transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, peer_mux_tx,
+                                  (int)sizeof(response), &transferred, peer_mux_rx_ack,
                                   "read Lockdown plist response", 2000U, 16);
         if (rc != 0) return rc;
         if (transferred < 36 || get_be32(response) != 6 ||
@@ -529,7 +533,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
             packet_length < (uint32_t)(16 + tcp_header_length) ||
             packet_length > (uint32_t)transferred) return LIBUSB_ERROR_IO;
 
-        *peer_mux_tx = get_be16(response + 12);
+        *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
         uint8_t flags = response[29];
         size_t payload_offset = 16 + tcp_header_length;
@@ -547,7 +551,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
             *recv_next += (uint32_t)count;
 
             rc = send_mux_tcp(handle, endpoint_out, *next_packet_id,
-                              *peer_mux_tx, source_port, lockdown_port,
+                              *peer_mux_rx_ack, source_port, lockdown_port,
                               *send_seq, *recv_next, 0x10);
             if (rc != 0) return rc;
             (*next_packet_id)++;
@@ -563,7 +567,7 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
         if (flags & 0x01) {
             *recv_next += 1;
             send_mux_tcp(handle, endpoint_out, *next_packet_id,
-                         *peer_mux_tx, source_port, lockdown_port,
+                         *peer_mux_rx_ack, source_port, lockdown_port,
                          *send_seq, *recv_next, 0x10);
             (*next_packet_id)++;
             break;
@@ -669,7 +673,7 @@ static int lockdown_xml_integer_value(const char *xml, const char *key, int *out
  */
 static int lockdown_start_session(libusb_device_handle *handle,
                                   uint8_t endpoint_in, uint8_t endpoint_out,
-                                  uint16_t *peer_mux_tx, uint16_t source_port,
+                                  uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                   uint16_t lockdown_port, uint32_t *send_seq,
                                   uint32_t *recv_next, uint16_t *next_packet_id,
                                   const char *pair_record_dict,
@@ -703,7 +707,7 @@ static int lockdown_start_session(libusb_device_handle *handle,
 
     char response[8192];
     int rc = lockdown_exchange_xml(
-        handle, endpoint_in, endpoint_out, peer_mux_tx, source_port,
+        handle, endpoint_in, endpoint_out, peer_mux_rx_ack, source_port,
         lockdown_port, send_seq, recv_next, next_packet_id,
         request, response, sizeof(response)
     );
@@ -762,7 +766,7 @@ struct lockdown_tls_transport {
     libusb_device_handle *handle;
     uint8_t endpoint_in;
     uint8_t endpoint_out;
-    uint16_t *peer_mux_tx;
+    uint16_t *peer_mux_rx_ack;
     uint16_t source_port;
     uint16_t lockdown_port;
     uint32_t *send_seq;
@@ -882,7 +886,7 @@ static int lockdown_tls_send_segment_packet(
             "LOCKDOWN_TLS_MUX_TX packet_id=%u tcp_seq=%u tcp_ack=%u bytes=%zu\n",
             transport->next_mux_packet_id, tcp_seq, *transport->recv_next, length);
     put_be16(packet + 12, transport->next_mux_packet_id++);
-    put_be16(packet + 14, *transport->peer_mux_tx);
+    put_be16(packet + 14, *transport->peer_mux_rx_ack);
     put_be16(packet + 16, transport->source_port);
     put_be16(packet + 18, transport->lockdown_port);
     put_be32(packet + 20, tcp_seq);
@@ -912,7 +916,7 @@ static int lockdown_tls_wait_for_send_window(
         int transferred = 0;
         int rc = read_mux_tcp_packet(
             transport->handle, transport->endpoint_in, frame,
-            (int)sizeof(frame), &transferred, transport->peer_mux_tx,
+            (int)sizeof(frame), &transferred, transport->peer_mux_rx_ack,
             "wait for Lockdown TLS TCP window", 2000U, 16
         );
         if (rc != 0) {
@@ -1014,7 +1018,7 @@ static int lockdown_tls_wait_for_send_window(
                 rc = send_mux_tcp(
                     transport->handle, transport->endpoint_out,
                     transport->next_mux_packet_id++,
-                    *transport->peer_mux_tx, transport->source_port,
+                    *transport->peer_mux_rx_ack, transport->source_port,
                     transport->lockdown_port, *transport->send_seq,
                     *transport->recv_next, 0x10
                 );
@@ -1027,7 +1031,7 @@ static int lockdown_tls_wait_for_send_window(
             rc = send_mux_tcp(
                 transport->handle, transport->endpoint_out,
                 transport->next_mux_packet_id++,
-                *transport->peer_mux_tx, transport->source_port,
+                *transport->peer_mux_rx_ack, transport->source_port,
                 transport->lockdown_port, *transport->send_seq,
                 *transport->recv_next, 0x10
             );
@@ -1157,7 +1161,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         int transferred = 0;
         int rc = read_mux_tcp_packet(transport->handle, transport->endpoint_in, frame,
-            (int)sizeof(frame), &transferred, transport->peer_mux_tx,
+            (int)sizeof(frame), &transferred, transport->peer_mux_rx_ack,
             "read Lockdown TLS TCP payload", 2000U, 16);
         if (rc != 0) {
             if (transport->nonblocking_reads && rc == LIBUSB_ERROR_TIMEOUT)
@@ -1222,7 +1226,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
             if (peer_seq != *transport->recv_next) {
                 rc = send_mux_tcp(transport->handle, transport->endpoint_out,
                                   transport->next_mux_packet_id++,
-                                  *transport->peer_mux_tx, transport->source_port,
+                                  *transport->peer_mux_rx_ack, transport->source_port,
                                   transport->lockdown_port, *transport->send_seq,
                                   *transport->recv_next, 0x10);
                 if (rc != 0) {
@@ -1256,7 +1260,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
                         reason, fin_seq, *transport->recv_next, payload_length);
                 rc = send_mux_tcp(transport->handle, transport->endpoint_out,
                                   transport->next_mux_packet_id++,
-                                  *transport->peer_mux_tx, transport->source_port,
+                                  *transport->peer_mux_rx_ack, transport->source_port,
                                   transport->lockdown_port, *transport->send_seq,
                                   *transport->recv_next, 0x10);
                 if (rc != 0) return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
@@ -1269,7 +1273,7 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
                     transport->next_mux_packet_id, *transport->recv_next);
             rc = send_mux_tcp(transport->handle, transport->endpoint_out,
                               transport->next_mux_packet_id++,
-                              *transport->peer_mux_tx, transport->source_port,
+                              *transport->peer_mux_rx_ack, transport->source_port,
                               transport->lockdown_port, *transport->send_seq,
                               *transport->recv_next, 0x10);
             if (rc != 0) {
@@ -1362,22 +1366,11 @@ static void lockdown_tls_session_free(struct lockdown_tls_session *session) {
     mbedtls_entropy_free(&session->entropy);
 }
 
-#if defined(MBEDTLS_DEBUG_C)
-static void lockdown_tls_mbedtls_debug(void *context, int level,
-                                       const char *file, int line,
-                                       const char *message) {
-    (void)context;
-    fprintf(stdout, "LOCKDOWN_TLS_MBEDTLS level=%d source=%s:%d %s",
-            level, file ? file : "?", line,
-            message ? message : "");
-    fflush(stdout);
-}
-#endif
 
 static int lockdown_tls_enable(struct lockdown_tls_session *session,
                                libusb_device_handle *handle,
                                uint8_t endpoint_in, uint8_t endpoint_out,
-                               uint16_t *peer_mux_tx, uint16_t source_port,
+                               uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                uint16_t lockdown_port, uint32_t *send_seq,
                                uint32_t *recv_next, uint16_t initial_packet_id,
                                const char *credentials_path) {
@@ -1497,11 +1490,8 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
            as the TLS client identity, matching libimobiledevice's Lockdown path.
            Lockdown's peer certificate is not PKI-verified by this transport. */
         mbedtls_ssl_conf_authmode(&session->config, MBEDTLS_SSL_VERIFY_NONE);
-#if defined(MBEDTLS_DEBUG_C)
-        mbedtls_ssl_conf_dbg(&session->config, lockdown_tls_mbedtls_debug, NULL);
-        mbedtls_debug_set_threshold(3);
-        fprintf(stdout, "LOCKDOWN_TLS_MBEDTLS_DEBUG_ENABLED threshold=3\n");
-#endif
+        /* Keep verbose MbedTLS trace output disabled: internal crypto state
+           can include ephemeral secrets and should not enter exported logs. */
         rc = mbedtls_ssl_conf_own_cert(
             &session->config, &session->client_certificate,
             &session->client_private_key
@@ -1516,7 +1506,7 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     session->transport.handle = handle;
     session->transport.endpoint_in = endpoint_in;
     session->transport.endpoint_out = endpoint_out;
-    session->transport.peer_mux_tx = peer_mux_tx;
+    session->transport.peer_mux_rx_ack = peer_mux_rx_ack;
     session->transport.source_port = source_port;
     session->transport.lockdown_port = lockdown_port;
     session->transport.send_seq = send_seq;
@@ -2002,7 +1992,7 @@ static int lockdown_log_value_dictionary(const char *xml, const char *prefix) {
  * willing to expose in this session. This is the broadest unpaired query. */
 static int lockdown_get_dictionary_values(libusb_device_handle *handle,
                                           uint8_t endpoint_in, uint8_t endpoint_out,
-                                          uint16_t *peer_mux_tx, uint16_t source_port,
+                                          uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                           uint16_t lockdown_port, uint32_t *send_seq,
                                           uint32_t *recv_next, uint16_t *next_packet_id,
                                           const char *domain) {
@@ -2026,7 +2016,7 @@ static int lockdown_get_dictionary_values(libusb_device_handle *handle,
 
     char response[LOCKDOWN_STREAM_CAPACITY + 1];
     const int rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out,
-                                          peer_mux_tx, source_port, lockdown_port,
+                                          peer_mux_rx_ack, source_port, lockdown_port,
                                           send_seq, recv_next, next_packet_id,
                                           request, response, sizeof(response));
     char domain_prefix[256];
@@ -2109,21 +2099,21 @@ static void lockdown_log_error(const char *prefix, const char *xml) {
 /* Open an additional usbmux v2 TCP stream for a Lockdown-started service. */
 static int mux_tcp_connect(libusb_device_handle *handle,
                            uint8_t endpoint_in, uint8_t endpoint_out,
-                           uint16_t *peer_mux_tx, uint16_t source_port,
+                           uint16_t *peer_mux_rx_ack, uint16_t source_port,
                            uint16_t destination_port, uint16_t *next_mux_packet_id,
                            uint32_t *send_seq, uint32_t *recv_next) {
     unsigned char response[RX_CAPACITY];
     int transferred = 0;
-    if (!next_mux_packet_id || !peer_mux_tx) return LIBUSB_ERROR_INVALID_PARAM;
+    if (!next_mux_packet_id || !peer_mux_rx_ack) return LIBUSB_ERROR_INVALID_PARAM;
     /* This is a second usbmux TCP stream on the same USB mux transport.
        Its SYN must acknowledge the latest device-wide mux TX sequence,
        not reset the mux receive acknowledgement to zero. */
-    int rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id, *peer_mux_tx,
+    int rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id, *peer_mux_rx_ack,
                           source_port, destination_port, 0, 0, 0x02);
     if (rc != 0) return rc;
     *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
     rc = read_mux_tcp_packet(handle, endpoint_in, response, (int)sizeof(response),
-                             &transferred, peer_mux_tx, "read diagnostics relay TCP SYN-ACK", 2000U, 16);
+                             &transferred, peer_mux_rx_ack, "read diagnostics relay TCP SYN-ACK", 2000U, 16);
     if (rc != 0) return rc;
     if (transferred < 36 || get_be32(response) != 6 ||
         get_be32(response + 8) != 0xfaceface) return LIBUSB_ERROR_IO;
@@ -2146,7 +2136,7 @@ static int mux_tcp_connect(libusb_device_handle *handle,
     *send_seq = 1;
     *recv_next = peer_seq + 1;
     rc = send_mux_tcp(handle, endpoint_out, *next_mux_packet_id,
-                      *peer_mux_tx, source_port, destination_port,
+                      *peer_mux_rx_ack, source_port, destination_port,
                       *send_seq, *recv_next, 0x10);
     if (rc == 0) {
         *next_mux_packet_id = (uint16_t)(*next_mux_packet_id + 1U);
@@ -2157,7 +2147,7 @@ static int mux_tcp_connect(libusb_device_handle *handle,
 
 static int perform_lockdown_device_action(
     libusb_device_handle *handle, uint8_t endpoint_in, uint8_t endpoint_out,
-    uint16_t *peer_mux_tx, uint16_t lockdown_source_port, uint16_t lockdown_port,
+    uint16_t *peer_mux_rx_ack, uint16_t lockdown_source_port, uint16_t lockdown_port,
     uint32_t *lockdown_send_seq, uint32_t *lockdown_recv_next,
     uint16_t *next_mux_packet_id, const char *action, const char *tls_credentials_path,
     int lockdown_ssl_required, struct lockdown_tls_session *lockdown_tls) {
@@ -2186,7 +2176,7 @@ static int perform_lockdown_device_action(
                                             response, sizeof(response));
             *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
         } else {
-            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_tx,
+            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                                        lockdown_source_port, lockdown_port,
                                        lockdown_send_seq, lockdown_recv_next,
                                        next_mux_packet_id, service_request,
@@ -2214,7 +2204,7 @@ static int perform_lockdown_device_action(
         const uint16_t service_source_port = 0xC354;
         uint32_t service_send_seq = 0;
         uint32_t service_recv_next = 0;
-        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_tx,
+        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                              service_source_port, (uint16_t)service_port,
                              next_mux_packet_id, &service_send_seq, &service_recv_next);
         if (rc != 0) {
@@ -2235,7 +2225,7 @@ static int perform_lockdown_device_action(
         if (service_ssl) {
             struct lockdown_tls_session service_tls;
             rc = lockdown_tls_enable(&service_tls, handle, endpoint_in, endpoint_out,
-                                     peer_mux_tx, service_source_port,
+                                     peer_mux_rx_ack, service_source_port,
                                      (uint16_t)service_port, &service_send_seq,
                                      &service_recv_next, *next_mux_packet_id,
                                      tls_credentials_path);
@@ -2248,7 +2238,7 @@ static int perform_lockdown_device_action(
             }
             lockdown_tls_session_free(&service_tls);
         } else {
-            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_tx,
+            rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                                        service_source_port, (uint16_t)service_port,
                                        &service_send_seq, &service_recv_next,
                                        next_mux_packet_id, command,
@@ -2289,7 +2279,7 @@ static int perform_lockdown_device_action(
             *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
         } else {
             rc = lockdown_exchange_xml(
-                handle, endpoint_in, endpoint_out, peer_mux_tx,
+                handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                 lockdown_source_port, lockdown_port,
                 lockdown_send_seq, lockdown_recv_next, next_mux_packet_id,
                 request, response, sizeof(response));
@@ -2346,7 +2336,7 @@ static int perform_lockdown_device_action(
         uint32_t service_send_seq = 0;
         uint32_t service_recv_next = 0;
         rc = mux_tcp_connect(
-            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
             service_source_port, (uint16_t)service_port,
             next_mux_packet_id, &service_send_seq, &service_recv_next
         );
@@ -2362,7 +2352,7 @@ static int perform_lockdown_device_action(
             struct lockdown_tls_session service_tls;
             rc = lockdown_tls_enable(
                 &service_tls, handle, endpoint_in, endpoint_out,
-                peer_mux_tx, service_source_port, (uint16_t)service_port,
+                peer_mux_rx_ack, service_source_port, (uint16_t)service_port,
                 &service_send_seq, &service_recv_next,
                 *next_mux_packet_id, tls_credentials_path
             );
@@ -2392,7 +2382,7 @@ static int perform_lockdown_device_action(
             service_transport.handle = handle;
             service_transport.endpoint_in = endpoint_in;
             service_transport.endpoint_out = endpoint_out;
-            service_transport.peer_mux_tx = peer_mux_tx;
+            service_transport.peer_mux_rx_ack = peer_mux_rx_ack;
             service_transport.source_port = service_source_port;
             service_transport.lockdown_port = (uint16_t)service_port;
             service_transport.send_seq = &service_send_seq;
@@ -2479,7 +2469,7 @@ static int perform_lockdown_device_action(
         const uint16_t service_source_port = 0xC353;
         uint32_t service_send_seq = 0;
         uint32_t service_recv_next = 0;
-        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_tx,
+        rc = mux_tcp_connect(handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                              service_source_port, (uint16_t)service_port,
                              next_mux_packet_id, &service_send_seq, &service_recv_next);
         if (rc != 0) {
@@ -2489,7 +2479,7 @@ static int perform_lockdown_device_action(
         struct lockdown_tls_session service_tls;
         memset(&service_tls, 0, sizeof(service_tls));
         rc = lockdown_tls_enable(&service_tls, handle, endpoint_in, endpoint_out,
-                                 peer_mux_tx, service_source_port, (uint16_t)service_port,
+                                 peer_mux_rx_ack, service_source_port, (uint16_t)service_port,
                                  &service_send_seq, &service_recv_next,
                                  *next_mux_packet_id, tls_credentials_path);
         if (rc != 0) {
@@ -2539,7 +2529,7 @@ static int perform_lockdown_device_action(
             *next_mux_packet_id = lockdown_tls->transport.next_mux_packet_id;
         } else {
             rc = lockdown_exchange_xml(
-                handle, endpoint_in, endpoint_out, peer_mux_tx,
+                handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
                 lockdown_source_port, lockdown_port,
                 lockdown_send_seq, lockdown_recv_next, next_mux_packet_id,
                 start_request, response, sizeof(response));
@@ -2572,7 +2562,7 @@ static int perform_lockdown_device_action(
     uint32_t service_send_seq = 0;
     uint32_t service_recv_next = 0;
     int rc = mux_tcp_connect(
-        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
         service_source_port, (uint16_t)service_port,
         next_mux_packet_id, &service_send_seq, &service_recv_next);
     if (rc != 0) {
@@ -2598,7 +2588,7 @@ static int perform_lockdown_device_action(
         struct lockdown_tls_session service_tls;
         rc = lockdown_tls_enable(
             &service_tls, handle, endpoint_in, endpoint_out,
-            peer_mux_tx, service_source_port, (uint16_t)service_port,
+            peer_mux_rx_ack, service_source_port, (uint16_t)service_port,
             &service_send_seq, &service_recv_next,
             *next_mux_packet_id, tls_credentials_path);
         if (rc == 0) {
@@ -2639,7 +2629,7 @@ static int perform_lockdown_device_action(
     }
 
     rc = lockdown_exchange_xml(
-        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
         service_source_port, (uint16_t)service_port,
         &service_send_seq, &service_recv_next,
         next_mux_packet_id, action_request, response, sizeof(response));
@@ -2650,7 +2640,7 @@ static int perform_lockdown_device_action(
     }
     if (diagnostics_relay_response_success(response)) {
         int goodbye_rc = lockdown_exchange_xml(
-            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
             service_source_port, (uint16_t)service_port,
             &service_send_seq, &service_recv_next,
             next_mux_packet_id, goodbye_request, response, sizeof(response));
@@ -2677,7 +2667,7 @@ static int perform_lockdown_device_action(
 
 static int lockdown_send_pair_verb(libusb_device_handle *handle,
                                    uint8_t endpoint_in, uint8_t endpoint_out,
-                                   uint16_t *peer_mux_tx, uint16_t source_port,
+                                   uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                    uint16_t lockdown_port, uint32_t *send_seq,
                                    uint32_t *recv_next, uint16_t *next_packet_id,
                                    const char *pair_record_dict,
@@ -2703,7 +2693,7 @@ static int lockdown_send_pair_verb(libusb_device_handle *handle,
 
     char response[32768];
     int rc = lockdown_exchange_xml(handle, endpoint_in, endpoint_out,
-                                   peer_mux_tx, source_port, lockdown_port,
+                                   peer_mux_rx_ack, source_port, lockdown_port,
                                    send_seq, recv_next, next_packet_id,
                                    request, response, sizeof(response));
     free(request);
@@ -2741,7 +2731,7 @@ static int lockdown_send_pair_verb(libusb_device_handle *handle,
 
 static int lockdown_pair_with_record(libusb_device_handle *handle,
                                      uint8_t endpoint_in, uint8_t endpoint_out,
-                                     uint16_t *peer_mux_tx, uint16_t source_port,
+                                     uint16_t *peer_mux_rx_ack, uint16_t source_port,
                                      uint16_t lockdown_port, uint32_t *send_seq,
                                      uint32_t *recv_next, uint16_t *next_packet_id,
                                      const char *pair_record_dict, int *ssl_enabled) {
@@ -2753,7 +2743,7 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
     if (!next_packet_id) return LIBUSB_ERROR_INVALID_PARAM;
 
     int rc = lockdown_start_session(
-        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
         source_port, lockdown_port, send_seq, recv_next,
         next_packet_id, pair_record_dict, ssl_enabled
     );
@@ -2775,7 +2765,7 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
     const unsigned int max_pair_wait_seconds = 90;
     for (unsigned int attempt = 0; attempt < max_pair_wait_seconds; ++attempt) {
         rc = lockdown_send_pair_verb(
-            handle, endpoint_in, endpoint_out, peer_mux_tx,
+            handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
             source_port, lockdown_port, send_seq, recv_next,
             next_packet_id, pair_record_dict, "Pair"
         );
@@ -2818,7 +2808,7 @@ static int lockdown_pair_with_record(libusb_device_handle *handle,
     /* Pair was accepted (or the existing trusted host was refreshed). Open
        the authenticated session before any protected-information requests. */
     rc = lockdown_start_session(
-        handle, endpoint_in, endpoint_out, peer_mux_tx,
+        handle, endpoint_in, endpoint_out, peer_mux_rx_ack,
         source_port, lockdown_port, send_seq, recv_next,
         next_packet_id, pair_record_dict, ssl_enabled
     );
@@ -2860,15 +2850,15 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
     int transferred = 0;
-    uint16_t peer_mux_tx = 0;
-    int rc = send_mux_tcp(handle, endpoint_out, 1, 0,
+    uint16_t peer_mux_rx_ack = UINT16_MAX;
+    int rc = send_mux_tcp(handle, endpoint_out, 1, UINT16_MAX,
                           source_port, lockdown_port, 0, 0, 0x02);
     if (rc != 0) {
         print_libusb_error("send Lockdown TCP SYN", rc);
         return -1;
     }
     rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  (int)sizeof(response), &transferred, &peer_mux_rx_ack,
                                   "read Lockdown TCP SYN-ACK", 2000U, 16);
     if (rc != 0) return -2;
     if (transferred < 36) {
@@ -2878,7 +2868,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t protocol = get_be32(response);
     uint32_t packet_length = get_be32(response + 4);
     uint32_t magic = get_be32(response + 8);
-    peer_mux_tx = get_be16(response + 12);
+    peer_mux_rx_ack = get_be16(response + 14);
     uint16_t peer_source = get_be16(response + 16);
     uint16_t peer_destination = get_be16(response + 18);
     uint32_t peer_seq = get_be32(response + 20);
@@ -2905,7 +2895,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
 
     uint32_t send_seq = 1;
     uint32_t recv_next = peer_seq + 1;
-    rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_tx,
+    rc = send_mux_tcp(handle, endpoint_out, 2, peer_mux_rx_ack,
                       source_port, lockdown_port, send_seq, recv_next, 0x10);
     if (rc != 0) {
         print_libusb_error("send Lockdown TCP ACK", rc);
@@ -2935,7 +2925,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(packet + 4, mux_packet_length);
     put_be32(packet + 8, 0xfeedface);
     put_be16(packet + 12, next_lockdown_packet_id);
-    put_be16(packet + 14, peer_mux_tx);
+    put_be16(packet + 14, peer_mux_rx_ack);
     put_be16(packet + 16, source_port);
     put_be16(packet + 18, lockdown_port);
     put_be32(packet + 20, send_seq);
@@ -2959,7 +2949,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  (int)sizeof(response), &transferred, &peer_mux_rx_ack,
                                   "read Lockdown QueryType response", 2000U, 16);
         if (rc != 0) return -8;
         if (transferred < 36 || get_be32(response) != 6 ||
@@ -2975,7 +2965,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     packet_length, transferred, tcp_header_length);
             return -10;
         }
-        peer_mux_tx = get_be16(response + 12);
+        peer_mux_rx_ack = get_be16(response + 14);
         peer_seq = get_be32(response + 20);
         flags = response[29];
         size_t payload_offset = 16 + tcp_header_length;
@@ -2994,7 +2984,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             memcpy(stream + stream_length, response + payload_offset, payload_length);
             stream_length += payload_length;
             recv_next += (uint32_t)payload_length;
-            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_tx,
+            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_rx_ack,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc != 0) {
                 print_libusb_error("ACK Lockdown response", rc);
@@ -3011,7 +3001,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             if (expected_length > 0 && stream_length >= (size_t)expected_length + 4) break;
         } else if ((flags & 0x01) != 0) {
             recv_next += 1;
-            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_tx,
+            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_rx_ack,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc == 0) next_lockdown_packet_id++;
             return -16;
@@ -3034,7 +3024,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     };
     for (size_t i = 0; i < sizeof(basic_identity_keys) / sizeof(basic_identity_keys[0]); ++i) {
         int basic_rc = lockdown_get_value(
-            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
             source_port, lockdown_port, &send_seq, &recv_next,
             &next_lockdown_packet_id, basic_identity_keys[i]
         );
@@ -3063,7 +3053,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     put_be32(key_packet + 4, key_mux_length);
     put_be32(key_packet + 8, 0xfeedface);
     put_be16(key_packet + 12, next_lockdown_packet_id);
-    put_be16(key_packet + 14, peer_mux_tx);
+    put_be16(key_packet + 14, peer_mux_rx_ack);
     put_be16(key_packet + 16, source_port);
     put_be16(key_packet + 18, lockdown_port);
     put_be32(key_packet + 20, send_seq);
@@ -3088,7 +3078,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     for (int attempt = 0; attempt < 8; ++attempt) {
         transferred = 0;
         rc = read_mux_tcp_packet(handle, endpoint_in, response,
-                                  (int)sizeof(response), &transferred, &peer_mux_tx,
+                                  (int)sizeof(response), &transferred, &peer_mux_rx_ack,
                                   "read Lockdown DevicePublicKey response", 2000U, 16);
         if (rc != 0) return -20;
         if (transferred < 36 || get_be32(response) != 6 ||
@@ -3104,7 +3094,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     packet_length, transferred);
             return -22;
         }
-        peer_mux_tx = get_be16(response + 12);
+        peer_mux_rx_ack = get_be16(response + 14);
         peer_seq = get_be32(response + 20);
         flags = response[29];
         size_t key_payload_offset = 16 + tcp_header_length;
@@ -3123,7 +3113,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             memcpy(key_stream + key_stream_length, response + key_payload_offset, key_payload_length_received);
             key_stream_length += key_payload_length_received;
             recv_next += (uint32_t)key_payload_length_received;
-            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_tx,
+            rc = send_mux_tcp(handle, endpoint_out, next_lockdown_packet_id, peer_mux_rx_ack,
                               source_port, lockdown_port, send_seq, recv_next, 0x10);
             if (rc != 0) {
                 print_libusb_error("ACK Lockdown DevicePublicKey response", rc);
@@ -3175,7 +3165,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
            out of the visible log and expose it only through a private bridge
            line which the Android caller strips before rendering diagnostics. */
         int private_udid_rc = lockdown_get_value(
-            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
             source_port, lockdown_port, &send_seq, &recv_next,
             &next_lockdown_packet_id, "UniqueDeviceID"
         );
@@ -3197,7 +3187,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         uint16_t next_action_mux_packet_id = next_lockdown_packet_id;
         int session_ssl_required = 0;
         int pair_rc = lockdown_pair_with_record(
-            handle, endpoint_in, endpoint_out, &peer_mux_tx,
+            handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
             source_port, lockdown_port, &send_seq, &recv_next,
             &next_action_mux_packet_id, action_pair_record, &session_ssl_required
         );
@@ -3211,13 +3201,13 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 struct lockdown_tls_session lockdown_tls;
                 int tls_rc = lockdown_tls_enable(
                     &lockdown_tls, handle, endpoint_in, endpoint_out,
-                    &peer_mux_tx, source_port, lockdown_port,
+                    &peer_mux_rx_ack, source_port, lockdown_port,
                     &send_seq, &recv_next, next_action_mux_packet_id, tls_credentials_path
                 );
                 if (tls_rc == 0) {
                     next_action_mux_packet_id = lockdown_tls.transport.next_mux_packet_id;
                     action_rc = perform_lockdown_device_action(
-                        handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                        handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
                         source_port, lockdown_port, &send_seq, &recv_next,
                         &next_action_mux_packet_id, device_action, tls_credentials_path,
                         1, &lockdown_tls
@@ -3231,7 +3221,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 lockdown_tls_session_free(&lockdown_tls);
             } else {
                 action_rc = perform_lockdown_device_action(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                    handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
                     source_port, lockdown_port, &send_seq, &recv_next,
                     &next_action_mux_packet_id, device_action, tls_credentials_path,
                     0, NULL
@@ -3256,7 +3246,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
        This is faster and substantially broader than querying only a hard-coded
        short list of keys. */
     int all_values_rc = lockdown_get_dictionary_values(
-        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
         &send_seq, &recv_next, &next_packet_id, NULL
     );
 
@@ -3284,7 +3274,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
         };
         for (size_t i = 0; i < sizeof(fallback_keys) / sizeof(fallback_keys[0]); ++i) {
             int value_rc = lockdown_get_value(handle, endpoint_in, endpoint_out,
-                                              &peer_mux_tx, source_port, lockdown_port,
+                                              &peer_mux_rx_ack, source_port, lockdown_port,
                                               &send_seq, &recv_next, &next_packet_id,
                                               fallback_keys[i]);
             if (value_rc == 0) {
@@ -3299,11 +3289,11 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     /* These Lockdown domains can expose extra battery-health and storage data
        that does not always appear in the global value dictionary. */
     int battery_values_rc = lockdown_get_dictionary_values(
-        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
         &send_seq, &recv_next, &next_packet_id, "com.apple.mobile.battery"
     );
     int storage_values_rc = lockdown_get_dictionary_values(
-        handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+        handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
         &send_seq, &recv_next, &next_packet_id, "com.apple.disk_usage"
     );
     fprintf(stdout, "LOCKDOWN_EXTENDED_INFO_RESULT all=%d battery=%d storage=%d\n",
@@ -3318,7 +3308,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
             uint16_t pair_first_packet_id = next_packet_id;
             int session_ssl_required = 0;
             int pair_rc = lockdown_pair_with_record(
-                handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
                 source_port, lockdown_port, &send_seq, &recv_next,
                 &next_packet_id, pair_record_dict, &session_ssl_required
             );
@@ -3330,7 +3320,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 struct lockdown_tls_session tls_session;
                 int tls_rc = lockdown_tls_enable(
                     &tls_session, handle, endpoint_in, endpoint_out,
-                    &peer_mux_tx, source_port, lockdown_port,
+                    &peer_mux_rx_ack, source_port, lockdown_port,
                     &send_seq, &recv_next, next_packet_id, tls_credentials_path
                 );
                 if (tls_rc == 0) {
@@ -3361,20 +3351,20 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                 lockdown_tls_session_free(&tls_session);
             } else if (pair_rc == 0) {
                 next_packet_id = lockdown_probe_known_values(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx,
+                    handle, endpoint_in, endpoint_out, &peer_mux_rx_ack,
                     source_port, lockdown_port, &send_seq, &recv_next,
                     next_packet_id
                 );
                 int session_all_rc = lockdown_get_dictionary_values(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
                     &send_seq, &recv_next, &next_packet_id, NULL
                 );
                     int session_battery_rc = lockdown_get_dictionary_values(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
                     &send_seq, &recv_next, &next_packet_id, "com.apple.mobile.battery"
                 );
                     int session_storage_rc = lockdown_get_dictionary_values(
-                    handle, endpoint_in, endpoint_out, &peer_mux_tx, source_port, lockdown_port,
+                    handle, endpoint_in, endpoint_out, &peer_mux_rx_ack, source_port, lockdown_port,
                     &send_seq, &recv_next, &next_packet_id, "com.apple.disk_usage"
                 );
                 fprintf(stdout,
