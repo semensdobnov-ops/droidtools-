@@ -298,6 +298,13 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
     return LIBUSB_ERROR_TIMEOUT;
 }
 
+/* Last peer flow-control values observed on the current Lockdown TCP stream.
+ * USBMux fake-TCP represents the advertised window in 256-byte units. */
+static uint32_t lockdown_last_peer_tcp_ack = 0;
+static uint32_t lockdown_last_peer_tcp_window = 0;
+static uint16_t lockdown_last_peer_tcp_window_raw = 0;
+static int lockdown_last_peer_tcp_flow_valid = 0;
+
 /* Request a small set of unpaired Lockdown values. This is a capability probe,
  * not a substitute for pairing: iOS may reject individual keys until paired. */
 static int lockdown_get_value(libusb_device_handle *handle,
@@ -363,6 +370,15 @@ static int lockdown_get_value(libusb_device_handle *handle,
             return LIBUSB_ERROR_IO;
         *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
+        uint32_t peer_ack = get_be32(response + 24);
+        lockdown_last_peer_tcp_window_raw = get_be16(response + 30);
+        lockdown_last_peer_tcp_ack = peer_ack;
+        lockdown_last_peer_tcp_window = (uint32_t)lockdown_last_peer_tcp_window_raw << 8;
+        lockdown_last_peer_tcp_flow_valid = 1;
+        fprintf(stdout,
+                "LOCKDOWN_TCP_PEER_FLOW ack=%u send_seq=%u window_raw=%u window_bytes=%u\n",
+                peer_ack, *send_seq, lockdown_last_peer_tcp_window_raw,
+                lockdown_last_peer_tcp_window);
         uint8_t flags = response[29];
         size_t offset = 16 + tcp_header_length;
         size_t count = packet_length - offset;
@@ -541,6 +557,15 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
 
         *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
+        uint32_t peer_ack = get_be32(response + 24);
+        lockdown_last_peer_tcp_window_raw = get_be16(response + 30);
+        lockdown_last_peer_tcp_ack = peer_ack;
+        lockdown_last_peer_tcp_window = (uint32_t)lockdown_last_peer_tcp_window_raw << 8;
+        lockdown_last_peer_tcp_flow_valid = 1;
+        fprintf(stdout,
+                "LOCKDOWN_TCP_PEER_FLOW ack=%u send_seq=%u window_raw=%u window_bytes=%u\n",
+                peer_ack, *send_seq, lockdown_last_peer_tcp_window_raw,
+                lockdown_last_peer_tcp_window);
         uint8_t flags = response[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t count = packet_length - payload_offset;
@@ -966,8 +991,9 @@ static int lockdown_tls_wait_for_send_window(
         uint32_t peer_seq = get_be32(frame + 20);
         uint32_t peer_ack = get_be32(frame + 24);
         uint16_t peer_window_raw = get_be16(frame + 30);
-        /* No TCP window-scale option is negotiated in our 20-byte SYN header. */
-        uint32_t peer_window = (uint32_t)peer_window_raw;
+        /* USBMux fake-TCP uses a fixed 8-bit window scale (256-byte units).
+         * Upstream usbmuxd decodes this as ntohs(th_win) << 8. */
+        uint32_t peer_window = (uint32_t)peer_window_raw << 8;
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
@@ -1197,8 +1223,9 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         uint32_t peer_seq = get_be32(frame + 20);
         uint32_t peer_ack = get_be32(frame + 24);
         uint16_t peer_window_raw = get_be16(frame + 30);
-        /* No TCP window-scale option is negotiated in our 20-byte SYN header. */
-        uint32_t peer_window = (uint32_t)peer_window_raw;
+        /* USBMux fake-TCP uses a fixed 8-bit window scale (256-byte units).
+         * Upstream usbmuxd decodes this as ntohs(th_win) << 8. */
+        uint32_t peer_window = (uint32_t)peer_window_raw << 8;
         uint8_t flags = frame[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
@@ -1523,6 +1550,20 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
     session->transport.send_seq = send_seq;
     session->transport.recv_next = recv_next;
     session->transport.next_mux_packet_id = initial_packet_id;
+    if (lockdown_last_peer_tcp_flow_valid &&
+        !lockdown_tcp_seq_after(lockdown_last_peer_tcp_ack, *send_seq)) {
+        session->transport.last_peer_ack = lockdown_last_peer_tcp_ack;
+        session->transport.last_peer_window = lockdown_last_peer_tcp_window;
+        session->transport.peer_ack_valid = 1;
+        session->transport.peer_window_valid = 1;
+    }
+    fprintf(stdout,
+            "LOCKDOWN_TLS_INITIAL_PEER_FLOW valid=%d ack=%u send_seq=%u window_raw=%u window_bytes=%u outstanding=%u\n",
+            session->transport.peer_ack_valid,
+            session->transport.last_peer_ack, *send_seq,
+            lockdown_last_peer_tcp_window_raw,
+            session->transport.last_peer_window,
+            *send_seq - session->transport.last_peer_ack);
     mbedtls_ssl_set_bio(&session->ssl, &session->transport,
                         lockdown_tls_net_send, lockdown_tls_net_recv, NULL);
 
@@ -2858,6 +2899,10 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                               const char *pair_record_path,
                               const char *tls_credentials_path,
                               const char *device_action) {
+    lockdown_last_peer_tcp_ack = 0;
+    lockdown_last_peer_tcp_window = 0;
+    lockdown_last_peer_tcp_window_raw = 0;
+    lockdown_last_peer_tcp_flow_valid = 0;
     const uint16_t source_port = 0xC350;
     const uint16_t lockdown_port = 62078;
     unsigned char response[4096];
