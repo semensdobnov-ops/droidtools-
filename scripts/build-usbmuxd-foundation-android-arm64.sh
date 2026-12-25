@@ -211,7 +211,7 @@ done
 # The GitHub Actions runner is x86_64 Linux and cannot execute Android
 # AArch64/Bionic binaries. Validate ELF architecture and dynamic dependencies
 # here; actual daemon startup is intentionally deferred to an Android device.
-for f in "$OUT/bin/usbmuxd" "$OUT/lib/"*.so*; do
+for f in "$OUT/bin/usbmuxd" "$OUT/bin/droidtools-usbmuxd-list" "$OUT/lib/"*.so*; do
   [[ -f "$f" ]] || continue
   "$READELF" -d "$f" >/dev/null || {
     echo "Could not inspect dynamic section: $f" >&2
