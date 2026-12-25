@@ -92,13 +92,15 @@ This makes Android support plausible, but does not prove that the current DroidT
 
 - The ARM64 build bundle now contains the upstream `libusb`, `libplist`,
   `libimobiledevice-glue`, `libusbmuxd`, and `usbmuxd` runtime files.
-- The migration APK workflow stages the daemon and shared libraries under
-  `app/src/main/assets/native/upstream/arm64-v8a`, builds a debug APK, and
-  checks that the key runtime assets are present in the APK.
+- The migration APK workflow stages the daemon, shared libraries, and a small
+  `libusbmuxd` client under `app/src/main/assets/native/upstream/arm64-v8a`,
+  builds a signed prerelease APK with the existing app signing key, and checks
+  that the runtime assets are present in the package.
 - The app includes an opt-in USBMuxd diagnostic controller and a separate
-  button to start/stop it. While it runs, automatic probing through the
-  existing `droidmux_probe` transport is paused to avoid competing for the
-  same iPhone USB interface.
+  button to start/stop it. It verifies the Unix socket and runs an upstream
+  `libusbmuxd_get_device_list` query against that socket. While it runs,
+  automatic probing through the existing `droidmux_probe` transport is paused
+  to avoid competing for the same iPhone USB interface.
 - This is not yet a full `libimobiledevice` migration. The current bundle
   does not include `libimobiledevice` itself, and the daemon has not yet been
   verified on the physical Samsung S25 + iPhone. The next acceptance gate is
