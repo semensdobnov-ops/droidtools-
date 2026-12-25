@@ -1073,7 +1073,7 @@ static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transpor
         return MBEDTLS_ERR_SSL_CONN_EOF;
     }
     const size_t max_segment = LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD;
-    fprintf(stdout, "LOCKDOWN_TLS_SEGMENT_LIMIT payload=%zu frame_max=%zu\\n",
+    fprintf(stdout, "LOCKDOWN_TLS_SEGMENT_LIMIT payload=%zu frame_max=%zu\n",
             max_segment, max_segment + 36U);
 
     /* Stop-and-wait keeps exactly one retransmittable TCP segment in flight.
