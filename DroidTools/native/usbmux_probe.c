@@ -781,6 +781,7 @@ struct lockdown_tls_transport {
     unsigned char unacked_segment[1200];
     uint32_t unacked_seq;
     size_t unacked_length;
+    unsigned int unacked_retries;
 };
 
 struct lockdown_tls_session {
@@ -840,6 +841,7 @@ static void lockdown_tls_update_peer_flow(
                         transport->unacked_seq, transport->unacked_length,
                         peer_ack);
                 transport->unacked_length = 0;
+                transport->unacked_retries = 0;
             } else {
                 size_t partial = (size_t)acked;
                 memmove(transport->unacked_segment,
@@ -861,7 +863,8 @@ static void lockdown_tls_update_peer_flow(
 }
 
 /* Emit one USBMux pseudo-TCP data segment. USBMux is a reliable USB
- * byte transport; it uses SEQ/ACK only for flow control, not TCP retransmission. */
+ * byte transport; it uses SEQ/ACK for stream flow control. We retain the last
+ * segment and retry it on USB read timeouts because the peer ACK may be lost. */
 static int lockdown_tls_send_segment_packet(
         struct lockdown_tls_transport *transport,
         uint32_t tcp_seq, const unsigned char *data, size_t length) {
@@ -914,10 +917,21 @@ static int lockdown_tls_wait_for_send_window(
         );
         if (rc != 0) {
             if (rc == LIBUSB_ERROR_TIMEOUT) {
+                if (transport->unacked_length > 0 && transport->unacked_retries < 3) {
+                    unsigned int retry = ++transport->unacked_retries;
+                    fprintf(stdout,
+                            "LOCKDOWN_TLS_TCP_RETRANSMIT retry=%u seq=%u bytes=%zu reason=usb_read_timeout\n",
+                            retry, transport->unacked_seq, transport->unacked_length);
+                    int resend_rc = lockdown_tls_send_segment_packet(
+                        transport, transport->unacked_seq,
+                        transport->unacked_segment, transport->unacked_length);
+                    if (resend_rc != 0) return resend_rc;
+                    continue;
+                }
                 fprintf(stdout,
-                        "LOCKDOWN_TLS_WINDOW_WAIT timeout=1 unacked=%zu action=%s\n",
-                        transport->unacked_length,
-                        transport->unacked_length ? "fail_no_retransmit" : "retry_write");
+                        "LOCKDOWN_TLS_WINDOW_WAIT timeout=1 unacked=%zu retries=%u action=%s\n",
+                        transport->unacked_length, transport->unacked_retries,
+                        transport->unacked_length ? "fail_after_retries" : "retry_write");
                 return transport->unacked_length > 0
                     ? MBEDTLS_ERR_SSL_TIMEOUT
                     : MBEDTLS_ERR_SSL_WANT_WRITE;
@@ -1085,6 +1099,7 @@ static int lockdown_tls_send_tcp_payload(struct lockdown_tls_transport *transpor
     memcpy(transport->unacked_segment, data, chunk);
     transport->unacked_seq = segment_seq;
     transport->unacked_length = chunk;
+    transport->unacked_retries = 0;
     *transport->send_seq += (uint32_t)chunk;
 
     fprintf(stdout,
