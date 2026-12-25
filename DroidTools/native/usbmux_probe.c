@@ -182,7 +182,7 @@ static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
     packet[29] = flags;
     put_be16(packet + 30, 0x0200);
     fprintf(stdout,
-            "USBMUX_V2_TX host_tx_seq=%u host_rx_seq=%u tcp_seq=%u tcp_ack=%u flags=0x%02x\\n",
+            "USBMUX_V2_TX host_tx_seq=%u host_rx_seq=%u tcp_seq=%u tcp_ack=%u flags=0x%02x\n",
             mux_tx, mux_rx, tcp_seq, tcp_ack, flags);
     return send_packet(handle, endpoint_out, packet, sizeof(packet));
 }
