@@ -89,7 +89,7 @@ build_autotools "$SRC/libusbmuxd" --without-inotify
 git clone --quiet --depth 1 --branch 1.1.1 https://github.com/libimobiledevice/usbmuxd.git "$SRC/usbmuxd"
 printf 'usbmuxd 1.1.1\n' | tee -a "$OUT/SOURCE_VERSIONS.txt"
 
-python3 - "$SRC/usbmuxd/configure.ac" "$SRC/usbmuxd/src/main.c" <<'PY'
+python3 - "$SRC/usbmuxd/configure.ac" "$SRC/usbmuxd/src/main.c" "$SRC/usbmuxd/src/utils.h" <<'PY'
 from pathlib import Path
 import sys
 
@@ -127,6 +127,18 @@ replacement = """\tconst char *socket_override = getenv("USBMUXD_SOCKET_PATH");
 if main.count(needle) != 1:
     raise SystemExit("Could not locate usbmuxd main() option initialization")
 main_path.write_text(main.replace(needle, replacement))
+
+# usbmuxd 1.1.1 declares PLIST_FORMAT_XML/BINARY in its private enum, while
+# libplist >= 2.3 exports the same enumerator names. Rename only usbmuxd's
+# private enum constants (the existing call sites continue to use libplist's
+# numerically identical public values), matching the established MacPorts fix.
+utils_path = Path(sys.argv[3])
+utils = utils_path.read_text()
+utils = utils.replace("PLIST_FORMAT_XML", "USBD_PLIST_FORMAT_XML")
+utils = utils.replace("PLIST_FORMAT_BINARY", "USBD_PLIST_FORMAT_BINARY")
+if "USBD_PLIST_FORMAT_XML" not in utils or "USBD_PLIST_FORMAT_BINARY" not in utils:
+    raise SystemExit("Failed to apply usbmuxd/libplist enumerator compatibility patch")
+utils_path.write_text(utils)
 PY
 
 (
