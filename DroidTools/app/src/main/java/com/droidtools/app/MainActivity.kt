@@ -2593,6 +2593,7 @@ class MainActivity : Activity() {
                     deviceInfo.text = result.details
                 }
             } catch (error: Exception) {
+                try { upstreamMuxdController.stop() } catch (_: Exception) { }
                 val message = "Ошибка запуска upstream USBMuxd: ${error.message ?: error.javaClass.simpleName}"
                 runOnUiThread {
                     upstreamMuxdStarting = false
