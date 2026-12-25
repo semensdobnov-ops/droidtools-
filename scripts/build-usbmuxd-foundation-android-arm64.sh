@@ -143,6 +143,13 @@ PY
 
 (
   cd "$SRC/usbmuxd"
+  # Autoconf's AC_FUNC_MALLOC/REALLOC assumes GNU libc's malloc(0) behavior.
+  # Android Bionic does not satisfy that GNU-specific probe, but it provides
+  # conforming malloc/realloc itself; avoid generating unavailable rpl_* shims.
+  if [[ "$HOST" == *android* ]]; then
+    export ac_cv_func_malloc_0_nonnull=yes
+    export ac_cv_func_realloc_0_nonnull=yes
+  fi
   ./autogen.sh --host="$HOST" --prefix="$PREFIX" --without-preflight --without-systemd
   make -j"$JOBS"
   make install
