@@ -83,20 +83,37 @@ clone_tag libusbmuxd 2.1.1 "$SRC/libusbmuxd"
 build_autotools "$SRC/libusbmuxd" --without-inotify
 
 # Preflight is disabled because it is an optional Linux helper that depends on
-# libimobiledevice. The daemon itself is still built against libusb, libplist,
-# and the upstream glue library. Android will launch it manually (no systemd).
+# libimobiledevice. Android bionic provides pthread APIs through libc rather than
+# a separate -lpthread library, so adapt the upstream configure check accordingly.
+# Also make the Unix socket/PID-file paths configurable for Android app-private storage.
 git clone --quiet --depth 1 --branch 1.1.1 https://github.com/libimobiledevice/usbmuxd.git "$SRC/usbmuxd"
 printf 'usbmuxd 1.1.1\n' | tee -a "$OUT/SOURCE_VERSIONS.txt"
 
-# Android does not guarantee /var/run. Keep the upstream protocol implementation,
-# but let the daemon use a private app-writable Unix socket and PID-file path.
-python3 - "$SRC/usbmuxd/src/main.c" <<'PY'
+python3 - "$SRC/usbmuxd/configure.ac" "$SRC/usbmuxd/src/main.c" <<'PY'
 from pathlib import Path
 import sys
 
-path = Path(sys.argv[1])
-source = path.read_text()
-needle = """\tparse_opts(argc, argv);"""
+configure_path = Path(sys.argv[1])
+configure = configure_path.read_text()
+old = "AC_CHECK_LIB(pthread, [pthread_create, pthread_mutex_lock], [AC_SUBST(libpthread_LIBS,[-lpthread])], [AC_MSG_ERROR([libpthread is required to build usbmuxd])])"
+new = """case ${host_os} in
+  *android*)
+    AC_CHECK_FUNC([pthread_create], [], [AC_MSG_ERROR([pthread_create is required on Android])])
+    AC_CHECK_FUNC([pthread_mutex_lock], [], [AC_MSG_ERROR([pthread_mutex_lock is required on Android])])
+    libpthread_LIBS=""
+    AC_SUBST([libpthread_LIBS])
+    ;;
+  *)
+    AC_CHECK_LIB(pthread, [pthread_create, pthread_mutex_lock], [AC_SUBST(libpthread_LIBS,[-lpthread])], [AC_MSG_ERROR([libpthread is required to build usbmuxd])])
+    ;;
+esac"""
+if configure.count(old) != 1:
+    raise SystemExit("Could not locate upstream pthread configure check")
+configure_path.write_text(configure.replace(old, new))
+
+main_path = Path(sys.argv[2])
+main = main_path.read_text()
+needle = "\tparse_opts(argc, argv);"
 replacement = """\tconst char *socket_override = getenv("USBMUXD_SOCKET_PATH");
 \tconst char *lockfile_override = getenv("USBMUXD_LOCKFILE");
 \tif (socket_override && *socket_override) {
@@ -107,9 +124,9 @@ replacement = """\tconst char *socket_override = getenv("USBMUXD_SOCKET_PATH");
 \t}
 
 \tparse_opts(argc, argv);"""
-if source.count(needle) != 1:
+if main.count(needle) != 1:
     raise SystemExit("Could not locate usbmuxd main() option initialization")
-path.write_text(source.replace(needle, replacement))
+main_path.write_text(main.replace(needle, replacement))
 PY
 
 (
