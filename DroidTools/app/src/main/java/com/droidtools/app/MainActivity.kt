@@ -135,7 +135,7 @@ class MainActivity : Activity() {
                             runOnUiThread {
                                 upstreamMuxdStarting = false
                                 upstreamMuxdButton?.apply {
-                                    text = "Запустить тестовый USBMuxd"
+                                    text = "Проверить upstream Lockdown"
                                     isEnabled = true
                                     alpha = 1f
                                 }
@@ -555,12 +555,12 @@ class MainActivity : Activity() {
             setOnClickListener { checkAppleMuxInterface() }
         }
         page.addView(probeButton, spacedButtonParams())
-        upstreamMuxdButton = actionButton("Запустить тестовый USBMuxd", false).apply {
+        upstreamMuxdButton = actionButton("Проверить upstream Lockdown", false).apply {
             setOnClickListener { toggleUpstreamUsbMuxd() }
         }
         page.addView(upstreamMuxdButton, spacedButtonParams())
         page.addView(TextView(this).apply {
-            text = "Экспериментальная проверка upstream usbmuxd. На время теста автоматическая проверка DroidTools приостанавливается, чтобы два транспорта не захватывали USB-интерфейс одновременно."
+            text = "Тест запускает upstream usbmuxd и iproxy, затем отправляет безопасный Lockdown QueryType через локальный TCP-порт Android. На время теста обычный USB-пробник DroidTools приостанавливается, чтобы два транспорта не захватывали USB-интерфейс одновременно."
             textSize = 11f
             setTextColor(muted)
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -2532,7 +2532,7 @@ class MainActivity : Activity() {
                     upstreamMuxdActive = false
                     upstreamMuxdStarting = false
                     upstreamMuxdButton?.apply {
-                        text = "Запустить тестовый USBMuxd"
+                        text = "Проверить upstream Lockdown"
                         isEnabled = true
                         alpha = 1f
                     }
@@ -2560,7 +2560,7 @@ class MainActivity : Activity() {
         setProbeEnabled(false)
         upstreamMuxdButton?.apply {
             isEnabled = false
-            text = "Запуск USBMuxd…"
+            text = "Запуск USBMuxd + iproxy…"
         }
         status.text = "Запускаю upstream USBMuxd через KernelSU…"
         Thread({
@@ -2574,11 +2574,11 @@ class MainActivity : Activity() {
                     upstreamMuxdStarting = false
                     upstreamMuxdActive = true
                     upstreamMuxdButton?.apply {
-                        text = "Остановить тестовый USBMuxd"
+                        text = "Остановить upstream-тест"
                         isEnabled = true
                         alpha = 1f
                     }
-                    status.text = "Экспериментальный USBMuxd запущен. Старый USB-транспорт приостановлен."
+                    status.text = "Upstream USBMuxd + iproxy: Lockdown QueryType успешно проверен."
                     deviceInfo.text = result.details
                 }
             } catch (error: Exception) {
@@ -2588,7 +2588,7 @@ class MainActivity : Activity() {
                     upstreamMuxdStarting = false
                     upstreamMuxdActive = false
                     upstreamMuxdButton?.apply {
-                        text = "Запустить тестовый USBMuxd"
+                        text = "Проверить upstream Lockdown"
                         isEnabled = true
                         alpha = 1f
                     }
