@@ -55,6 +55,7 @@ jobs:
           cp "$OUT/SOURCE_VERSIONS.txt" "$ASSETS/SOURCE_VERSIONS.txt"
           test -s "$ASSETS/bin/usbmuxd"
           test -s "$ASSETS/bin/droidtools-usbmuxd-list"
+          test -s "$ASSETS/bin/iproxy"
           test -s "$ASSETS/lib/libusb1.0.so"
           test -s "$ASSETS/lib/libusbmuxd-2.0.so"
           test -s "$ASSETS/lib/libplist-2.0.so"
@@ -154,7 +155,7 @@ jobs:
       - name: Upload signed migration APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.58-usbmuxd-migration-signed-apk
+          name: DroidTools-0.11.59-usbmuxd-migration-signed-apk
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -162,15 +163,15 @@ jobs:
       - name: Publish migration preview to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.58-usbmuxd-migration.${{ github.run_number }}
-          name: DroidTools 0.11.58 USBMuxd migration ${{ github.run_number }}
+          tag_name: v0.11.59-usbmuxd-migration.${{ github.run_number }}
+          name: DroidTools 0.11.59 upstream Lockdown TCP probe ${{ github.run_number }}
           prerelease: true
           body: |
-            Experimental DroidTools preview with an opt-in Android ARM64 usbmuxd diagnostic. Packages upstream libusb, libplist, libimobiledevice-glue, libusbmuxd, and usbmuxd, and adds a libusbmuxd ListDevices smoke test against an app-private Unix socket.
+            Experimental DroidTools preview with an opt-in Android ARM64 upstream USBMuxd transport check. Packages upstream libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, and iproxy; the app starts the daemon, confirms ListDevices, opens a local TCP forward to Lockdown port 62078, and sends a safe QueryType request.
 
-            The existing droidmux_probe and Lockdown TLS path remain unchanged. The experimental daemon runs only after the user starts its diagnostic button; while it is active, the old USB probe is paused to avoid competing for the iPhone's USB interface. This preview does not include the full libimobiledevice migration and does not claim that Lockdown TLS or device services are fixed.
+            The existing direct USBMux/mbedTLS TLS implementation remains unchanged. The experimental daemon and iproxy run only after the user starts the diagnostic; while active, the old USB probe is paused to avoid competing for the iPhone USB interface. A successful QueryType test validates the upstream USB-to-TCP path, but does not yet claim that TLS, pairing services, or other device services are fixed.
 
-            Requires an ARM64 Android device with working root/KernelSU access for the experimental USBMuxd diagnostic.
+            Requires an ARM64 Android device with working root/KernelSU access for this experimental diagnostic.
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
