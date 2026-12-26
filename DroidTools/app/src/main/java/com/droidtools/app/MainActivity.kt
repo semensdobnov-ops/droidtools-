@@ -200,17 +200,6 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    override fun onDestroy() {
-        usbPollingActive = false
-        usbPollHandler.removeCallbacks(usbPollTask)
-        if (upstreamMuxdActive || upstreamMuxdStarting) {
-            Thread({
-                try { upstreamMuxdController.stop() } catch (_: Exception) { }
-            }, "DroidTools-upstream-usbmuxd-cleanup").apply { isDaemon = true; start() }
-        }
-        super.onDestroy()
-    }
-
     private fun buildUi() {
         devicePhotoTargets.clear()
         devicePhotoCaptionTargets.clear()
@@ -4132,12 +4121,17 @@ class MainActivity : Activity() {
         }
 
     override fun onDestroy() {
-        appleSigningBridge?.close()
-        appleSigningBridge = null
-        super.onDestroy()
         usbPollingActive = false
         usbPollHandler.removeCallbacks(usbPollTask)
+        if (upstreamMuxdActive || upstreamMuxdStarting) {
+            Thread({
+                try { upstreamMuxdController.stop() } catch (_: Exception) { }
+            }, "DroidTools-upstream-usbmuxd-cleanup").apply { isDaemon = true; start() }
+        }
+        appleSigningBridge?.close()
+        appleSigningBridge = null
         try { unregisterReceiver(usbReceiver) } catch (_: Exception) { }
         ioExecutor.shutdownNow()
+        super.onDestroy()
     }
 }
