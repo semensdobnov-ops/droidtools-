@@ -151,12 +151,14 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/droidtools-usbmuxd-list'
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusbmuxd-2.0.so'
           unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/lib/libusb1.0.so'
-          echo "Signed release APK contains the upstream ARM64 usbmuxd runtime."
+          unzip -l "$APK" | grep -q 'assets/native/upstream/arm64-v8a/bin/iproxy'
+          unzip -l "$APK" | grep -q 'assets/native/arm64-v8a/droidmux_probe'
+          echo "Signed release APK contains upstream usbmuxd + iproxy and the native TLS probe."
 
       - name: Upload signed migration APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.61-tls-432-byte-probe-signed-apk
+          name: DroidTools-0.11.62-upstream-tls-socket-signed-apk
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -164,15 +166,15 @@ jobs:
       - name: Publish migration preview to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.61-tls-432-byte-probe.${{ github.run_number }}
-          name: DroidTools 0.11.61 TLS 432-byte segment probe ${{ github.run_number }}
+          tag_name: v0.11.62-upstream-tls-socket.${{ github.run_number }}
+          name: DroidTools 0.11.62 upstream TLS socket migration ${{ github.run_number }}
           prerelease: true
           body: |
-            Experimental DroidTools preview for investigating Lockdown TLS transport on Android ARM64. The direct USBMux/mbedTLS path now limits TLS TCP payloads to 432 bytes (468-byte maximum USBMux frame). In 0.11.60, the 432-byte ClientHello was ACKed by the iPhone, while a later 448-byte segment was not; this build tests continuing TLS record transmission at the last confirmed segment size.
+            Experimental DroidTools preview migrating Lockdown Pair/StartSession/TLS from the legacy custom USBMux TCP framing to the upstream usbmuxd + iproxy TCP socket path. The native mbedTLS BIO now sends and receives bytes on a normal TCP socket; the Android kernel handles TCP segmentation, acknowledgements, retransmissions and flow control.
 
-            This build does not claim that TLS is fixed: each TLS segment must be acknowledged, the handshake must complete, and the diagnostic must report LOCKDOWN_TLS_HANDSHAKE_OK. The optional upstream usbmuxd + iproxy QueryType diagnostic remains available separately and does not replace the direct TLS path yet.
+            The probe performs Lockdown QueryType, StartSession using the saved PairRecord, TLS client authentication using RootCertificate/RootPrivateKey, then read-only ProductType and ProductVersion GetValue requests. The legacy direct USBMux transport remains in the binary for existing diagnostic/device-action paths. MobileBackup2 still uses its legacy transport and is deliberately skipped by this migration build.
 
-            Requires an ARM64 Android device with working root/KernelSU access.
+            TLS is not claimed fixed until a physical-device diagnostic reports LOCKDOWN_TLS_HANDSHAKE_OK and UPSTREAM_TLS_PROBE_COMPLETE. Requires ARM64 Android with working root/KernelSU access.
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
