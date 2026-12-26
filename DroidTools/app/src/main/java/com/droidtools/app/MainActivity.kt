@@ -3349,30 +3349,15 @@ class MainActivity : Activity() {
                         }
                     }
 
-                    val pairingLiveLines = StringBuilder()
-                    val pairingResultRaw = runNativeUsbMuxProbeWithRetry(
-                        device,
-                        prepared.pairRecordXml,
-                        prepared.tlsCredentialsPem,
-                        onOutputLine = { line ->
-                            val displayLine = safeNativeProbeLine(line)
-                            val snapshot = synchronized(pairingLiveLines) {
-                                if (pairingLiveLines.isNotEmpty()) pairingLiveLines.append('\n')
-                                pairingLiveLines.append(displayLine)
-                                pairingLiveLines.toString()
-                            }
-                            runOnUiThread {
-                                if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
-                                    deviceInfo.text = "Проверка PairRecord / StartSession / TLS выполняется…\n\n$result\n\nPAIRING / TLS LIVE LOG\n$snapshot"
-                                    when {
-                                        line.startsWith("LOCKDOWN_TLS_HANDSHAKE_OK") ->
-                                            status.text = "Защищённый TLS-канал установлен"
-                                        line.startsWith("LOCKDOWN_TLS_HANDSHAKE_FAILED") ->
-                                            status.text = "TLS не установлен · причина записана в журнал"
-                                    }
-                                }
-                            }
+                    runOnUiThread {
+                        if (!isFinishing && currentAppleDevice?.deviceId == device.deviceId) {
+                            status.text = "Запускаю upstream USBMuxd + iproxy и проверяю TLS через TCP-сокет"
+                            deviceInfo.text = "PairRecord подготовлен. Открываю Lockdown через upstream usbmuxd + iproxy; TLS больше не будет использовать самодельный USBMux TCP."
                         }
+                    }
+                    val pairingResultRaw = upstreamMuxdController.runTlsProbe(
+                        prepared.pairRecordXml,
+                        prepared.tlsCredentialsPem
                     )
                     val pairingResult = redactPrivateProbeOutput(pairingResultRaw)
                     secureSessionReady = pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
@@ -3387,7 +3372,8 @@ class MainActivity : Activity() {
                     // on the user's known iOS 18.7.8 target. It explicitly excludes iPad 10.
                     if (targetProductType == "iPhone12,8" &&
                         targetProductVersion == "18.7.8" &&
-                        pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK")
+                        pairingResult.contains("LOCKDOWN_TLS_HANDSHAKE_OK") &&
+                        pairingResult.contains("UPSTREAM_TLS_MOBILEBACKUP2_READY")
                     ) {
                         var proxy: NativeMobileBackup2Proxy? = null
                         try {
@@ -3426,7 +3412,7 @@ class MainActivity : Activity() {
                             try { proxy?.close() } catch (_: Exception) {}
                         }
                     } else {
-                        result += "\nMOBILEBACKUP2_SERVICE_PROBE_SKIPPED reason=TARGET_OR_TLS_NOT_MATCHED"
+                        result += "\nMOBILEBACKUP2_SERVICE_PROBE_SKIPPED reason=SERVICE_TRANSPORT_MIGRATION_PENDING"
                     }
                 } catch (e: Exception) {
                     result += "\nPAIR_RECORD_OR_PAIR_FAILED ${e.javaClass.simpleName}: ${e.message ?: "no details"}"
