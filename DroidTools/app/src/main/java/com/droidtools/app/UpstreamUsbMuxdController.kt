@@ -44,10 +44,14 @@ internal class UpstreamUsbMuxdController(context: Context) {
 
         val daemonAsset = File(stagedRoot, "bin/usbmuxd").absolutePath
         val listClientAsset = File(stagedRoot, "bin/droidtools-usbmuxd-list").absolutePath
+        val iproxyAsset = File(stagedRoot, "bin/iproxy").absolutePath
         val libraryAssetDir = File(stagedRoot, "lib").absolutePath
         val setup = """
             set -e
             mkdir -p '$binDir' '$libDir'
+            test -s '$iproxyAsset'
+            cp '$iproxyAsset' '$iproxyPath'
+            chmod 755 '$iproxyPath'
             if [ -s '$lockPath' ]; then
               old_pid="$(cat '$lockPath' 2>/dev/null || true)"
               case "${'$'}old_pid" in
@@ -61,8 +65,7 @@ internal class UpstreamUsbMuxdController(context: Context) {
               [ -f "${'$'}f" ] || continue
               cp "${'$'}f" '$libDir/'
             done
-            chmod 755 '$rootDir' '$binDir' '$daemonPath' '$listClientPath'
-            chmod 755 '$binDir/iproxy' 2>/dev/null || true
+            chmod 755 '$rootDir' '$binDir' '$daemonPath' '$listClientPath' '$iproxyPath'
             chmod 644 '$libDir'/*.so*
             rm -f '$socketPath' '$lockPath'
         """.trimIndent()
@@ -197,6 +200,85 @@ internal class UpstreamUsbMuxdController(context: Context) {
         }
     }
 
+    /**
+     * Runs the real Lockdown Pair/StartSession/TLS handshake over iproxy's
+     * ordinary TCP socket. The legacy direct USBMux TLS probe is not used.
+     */
+    @Synchronized
+    fun runTlsProbe(pairRecordXml: String, tlsCredentialsPem: String): String {
+        require(pairRecordXml.isNotBlank()) { "PairRecord обязателен для TLS-проверки." }
+        require(tlsCredentialsPem.isNotBlank()) { "TLS credentials обязательны для TLS-проверки." }
+
+        val pairFile = File.createTempFile("droidtools-upstream-pair-", ".xml", appContext.filesDir)
+        val credentialsFile = File.createTempFile("droidtools-upstream-tls-", ".pem", appContext.filesDir)
+        pairFile.writeText(pairRecordXml, Charsets.UTF_8)
+        credentialsFile.writeText(tlsCredentialsPem, Charsets.US_ASCII)
+        pairFile.setReadable(false, false)
+        pairFile.setReadable(true, true)
+        credentialsFile.setReadable(false, false)
+        credentialsFile.setReadable(true, true)
+
+        val nativeDir = File(appContext.filesDir, "native/arm64-v8a")
+        if (!nativeDir.exists() && !nativeDir.mkdirs()) {
+            pairFile.delete()
+            credentialsFile.delete()
+            throw IllegalStateException("Не удалось создать каталог native ARM64.")
+        }
+        val helper = File(nativeDir, "droidmux_probe")
+        val libusb = File(nativeDir, "libusb1.0.so")
+        try {
+            appContext.assets.open("native/arm64-v8a/droidmux_probe").use { input ->
+                helper.outputStream().use { output -> input.copyTo(output) }
+            }
+            appContext.assets.open("native/arm64-v8a/libusb1.0.so").use { input ->
+                libusb.outputStream().use { output -> input.copyTo(output) }
+            }
+
+            val startup = start()
+            val rootNative = "/data/local/tmp/droidtools"
+            val rootHelper = "$rootNative/droidmux_probe"
+            val rootLibusb = "$rootNative/libusb1.0.so"
+            val rootPair = "$rootNative/upstream-tls-pair-record.xml"
+            val rootCredentials = "$rootNative/upstream-tls-credentials.pem"
+            val command = """
+                set -e
+                mkdir -p '$rootNative'
+                cp '${helper.absolutePath}' '$rootHelper'
+                cp '${libusb.absolutePath}' '$rootLibusb'
+                cp '${pairFile.absolutePath}' '$rootPair'
+                cp '${credentialsFile.absolutePath}' '$rootCredentials'
+                chmod 755 '$rootHelper'
+                chmod 644 '$rootLibusb'
+                chmod 600 '$rootPair' '$rootCredentials'
+                set +e
+                export LD_LIBRARY_PATH='$rootNative'
+                '$rootHelper' upstream_tls_probe 127.0.0.1 62178 '$rootPair' '$rootCredentials'
+                probe_rc=$?
+                rm -f '$rootPair' '$rootCredentials'
+                exit $probe_rc
+            """.trimIndent()
+            val result = runRoot(command, timeoutSeconds = 120)
+            val details = startup.details + "\n\nUPSTREAM_TLS_PROBE_BEGIN\n" + result.output
+            if (result.exitCode != 0) {
+                throw IllegalStateException(
+                    "Upstream TLS probe завершился с кодом ${result.exitCode}:\n${details.takeLast(12000)}"
+                )
+            }
+            return details + "\nUPSTREAM_TLS_PROBE_EXIT_CODE=0"
+        } finally {
+            pairFile.delete()
+            credentialsFile.delete()
+            try {
+                runRoot(
+                    "rm -f '/data/local/tmp/droidtools/upstream-tls-pair-record.xml' " +
+                        "'/data/local/tmp/droidtools/upstream-tls-credentials.pem'",
+                    timeoutSeconds = 8
+                )
+            } catch (_: Exception) { }
+            try { stop() } catch (_: Exception) { }
+        }
+    }
+
     private fun startLockdownProxyAndProbe(): String {
         val localPort = 62178
         val lockdownPort = 62078
@@ -289,9 +371,9 @@ internal class UpstreamUsbMuxdController(context: Context) {
 
     private data class RootResult(val exitCode: Int, val output: String)
 
-    private fun runRoot(command: String): RootResult {
+    private fun runRoot(command: String, timeoutSeconds: Long = 8): RootResult {
         val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-        if (!process.waitFor(8, TimeUnit.SECONDS)) {
+        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             throw IllegalStateException("Команда root превысила лимит 8 секунд")
         }
