@@ -166,6 +166,21 @@ static uint32_t get_be32(const unsigned char *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
            ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
+static int mux_seq_after(uint16_t a, uint16_t b) {
+    return (int16_t)(a - b) > 0;
+}
+
+/* USBMux v2 rx_seq acknowledges the peer's tx_seq stream. It is not an
+ * echo of the peer's rx_seq (which merely reflects our previous value).
+ * The protocol uses the next expected 16-bit sequence number. */
+static void update_peer_mux_rx_ack(uint16_t *peer_mux_rx_ack,
+                                   uint16_t device_tx_seq) {
+    if (!peer_mux_rx_ack) return;
+    uint16_t next_expected = (uint16_t)(device_tx_seq + 1U);
+    if (mux_seq_after(next_expected, *peer_mux_rx_ack)) {
+        *peer_mux_rx_ack = next_expected;
+    }
+}
 static int send_mux_tcp(libusb_device_handle *handle, uint8_t endpoint_out,
                         uint16_t mux_tx, uint16_t mux_rx,
                         uint16_t source_port, uint16_t destination_port,
@@ -243,16 +258,6 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
             return LIBUSB_ERROR_IO;
         }
 
-        // Echo the device's rx_seq field in our next outgoing MUX header.
-        // The device's tx_seq (+12) is its own sequence, not our ACK value.
-        if (peer_mux_rx_ack) {
-            *peer_mux_rx_ack = get_be16(buffer + 14);
-            fprintf(stdout,
-                    "USBMUX_V2_RX protocol=%u device_tx_seq=%u device_rx_seq=%u host_rx_seq=%u\n",
-                    protocol, get_be16(buffer + 12), get_be16(buffer + 14),
-                    *peer_mux_rx_ack);
-        }
-
         while ((uint32_t)got < declared) {
             int more = 0;
             rc = libusb_bulk_transfer(handle, endpoint_in, buffer + got,
@@ -266,6 +271,15 @@ static int read_mux_tcp_packet(libusb_device_handle *handle, uint8_t endpoint_in
         if ((uint32_t)got != declared) {
             fprintf(stderr, "LOCKDOWN_TCP_FRAME_LENGTH_MISMATCH declared=%u received=%d\n", declared, got);
             return LIBUSB_ERROR_IO;
+        }
+
+        uint16_t device_tx_seq = get_be16(buffer + 12);
+        uint16_t device_rx_seq = get_be16(buffer + 14);
+        if (peer_mux_rx_ack) {
+            update_peer_mux_rx_ack(peer_mux_rx_ack, device_tx_seq);
+            fprintf(stdout,
+                    "USBMUX_V2_RX protocol=%u device_tx_seq=%u device_rx_seq=%u host_rx_seq=%u\n",
+                    protocol, device_tx_seq, device_rx_seq, *peer_mux_rx_ack);
         }
 
         if (protocol != 6) {
@@ -368,7 +382,6 @@ static int lockdown_get_value(libusb_device_handle *handle,
         if (packet_length < (uint32_t)(16 + tcp_header_length) ||
             packet_length > (uint32_t)transferred || tcp_header_length < 20)
             return LIBUSB_ERROR_IO;
-        *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
         uint32_t peer_ack = get_be32(response + 24);
         lockdown_last_peer_tcp_window_raw = get_be16(response + 30);
@@ -555,7 +568,6 @@ static int lockdown_exchange_xml(libusb_device_handle *handle,
             packet_length < (uint32_t)(16 + tcp_header_length) ||
             packet_length > (uint32_t)transferred) return LIBUSB_ERROR_IO;
 
-        *peer_mux_rx_ack = get_be16(response + 14);
         uint32_t peer_seq = get_be32(response + 20);
         uint32_t peer_ack = get_be32(response + 24);
         lockdown_last_peer_tcp_window_raw = get_be16(response + 30);
@@ -2925,7 +2937,6 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
     uint32_t protocol = get_be32(response);
     uint32_t packet_length = get_be32(response + 4);
     uint32_t magic = get_be32(response + 8);
-    peer_mux_rx_ack = get_be16(response + 14);
     uint16_t peer_source = get_be16(response + 16);
     uint16_t peer_destination = get_be16(response + 18);
     uint32_t peer_seq = get_be32(response + 20);
@@ -3022,8 +3033,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     packet_length, transferred, tcp_header_length);
             return -10;
         }
-        peer_mux_rx_ack = get_be16(response + 14);
-        peer_seq = get_be32(response + 20);
+            peer_seq = get_be32(response + 20);
         flags = response[29];
         size_t payload_offset = 16 + tcp_header_length;
         size_t payload_length = packet_length - payload_offset;
@@ -3151,8 +3161,7 @@ static int probe_lockdown_tcp(libusb_device_handle *handle,
                     packet_length, transferred);
             return -22;
         }
-        peer_mux_rx_ack = get_be16(response + 14);
-        peer_seq = get_be32(response + 20);
+            peer_seq = get_be32(response + 20);
         flags = response[29];
         size_t key_payload_offset = 16 + tcp_header_length;
         size_t key_payload_length_received = packet_length - key_payload_offset;
