@@ -3,7 +3,11 @@ package com.droidtools.app
 import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,6 +30,9 @@ internal class UpstreamUsbMuxdController(context: Context) {
     private val socketPath = "$rootDir/usbmuxd.sock"
     private val lockPath = "$rootDir/usbmuxd.lock"
     private val logPath = "$rootDir/usbmuxd.log"
+    private val iproxyPath = "$binDir/iproxy"
+    private val proxyPidPath = "$rootDir/iproxy.pid"
+    private val proxyLogPath = "$rootDir/iproxy.log"
 
     @Synchronized
     fun start(): StartResult {
@@ -114,8 +121,14 @@ internal class UpstreamUsbMuxdController(context: Context) {
                     1 -> "USBMuxd запущен; клиент libusbmuxd видит одно устройство."
                     else -> "USBMuxd запущен; клиент libusbmuxd видит устройств: $count."
                 }
+                val lockdownProbe = if (count > 0) {
+                    startLockdownProxyAndProbe()
+                } else {
+                    "UPSTREAM_LOCKDOWN_QUERYTYPE_SKIPPED reason=no_usb_device"
+                }
                 return StartResult(count, "$status\nSocket: $socketPath\n\n" +
-                    clientResult.output + "\n\n" + lastLog.takeLast(4000))
+                    clientResult.output + "\n\n" + lockdownProbe + "\n\n" +
+                    lastLog.takeLast(4000))
             }
             Thread.sleep(250)
         }
@@ -128,6 +141,20 @@ internal class UpstreamUsbMuxdController(context: Context) {
     fun stop(): String {
         val result = runRoot(
             """
+                if [ -s '$proxyPidPath' ]; then
+                  proxy_pid="$(cat '$proxyPidPath' 2>/dev/null || true)"
+                  case "${'$'}proxy_pid" in
+                    ''|*[!0-9]*) ;;
+                    *) kill -TERM "${'$'}proxy_pid" 2>/dev/null || true
+                       i=0
+                       while kill -0 "${'$'}proxy_pid" 2>/dev/null && [ "${'$'}i" -lt 20 ]; do
+                         sleep 0.1
+                         i=$((i + 1))
+                       done
+                       kill -KILL "${'$'}proxy_pid" 2>/dev/null || true ;;
+                  esac
+                fi
+                rm -f '$proxyPidPath'
                 if [ -s '$lockPath' ]; then
                   pid="$(cat '$lockPath' 2>/dev/null || true)"
                   case "${'$'}pid" in
@@ -170,6 +197,82 @@ internal class UpstreamUsbMuxdController(context: Context) {
         }
     }
 
+    private fun startLockdownProxyAndProbe(): String {
+        val localPort = 62178
+        val lockdownPort = 62078
+        check(File(iproxyPath).isFile) {
+            "В APK отсутствует upstream iproxy. Пересобери ARM64-пакет с tools/iproxy."
+        }
+
+        val launch = """
+            set -e
+            if [ -s '$proxyPidPath' ]; then
+              old_pid="$(cat '$proxyPidPath' 2>/dev/null || true)"
+              case "${'$'}old_pid" in
+                ''|*[!0-9]*) ;;
+                *) kill -TERM "${'$'}old_pid" 2>/dev/null || true ;;
+              esac
+            fi
+            rm -f '$proxyPidPath'
+            export LD_LIBRARY_PATH='$libDir'
+            export USBMUXD_SOCKET_ADDRESS='UNIX:$socketPath'
+            nohup '$iproxyPath' --local '$localPort:$lockdownPort' >'$proxyLogPath' 2>&1 </dev/null &
+            proxy_pid="${'$'}!"
+            echo "${'$'}proxy_pid" > '$proxyPidPath'
+            echo "IPROXY_PID=${'$'}proxy_pid"
+        """.trimIndent()
+        val launchResult = runRoot(launch)
+        if (launchResult.exitCode != 0) {
+            throw IllegalStateException("Не удалось запустить upstream iproxy: ${launchResult.output}")
+        }
+
+        var lastFailure = "Lockdown QueryType did not respond"
+        for (attempt in 0 until 8) {
+            val alive = runRoot(
+                "test -s '$proxyPidPath' && pid=\"$(cat '$proxyPidPath' 2>/dev/null)\" && " +
+                    "case \"\$pid\" in ''|*[!0-9]*) exit 1 ;; esac && kill -0 \"\$pid\" 2>/dev/null"
+            ).exitCode == 0
+            if (!alive) break
+            try {
+                val response = queryLockdownType(localPort)
+                return "UPSTREAM_IPROXY_READY local_port=$localPort device_port=$lockdownPort\n" +
+                    "UPSTREAM_LOCKDOWN_QUERYTYPE_OK type=com.apple.mobile.lockdown response_chars=${response.length}"
+            } catch (error: Exception) {
+                lastFailure = error.message ?: error.javaClass.simpleName
+            }
+            Thread.sleep(500)
+        }
+        val proxyLog = runRoot("tail -c 4000 '$proxyLogPath' 2>/dev/null || true").output
+        throw IllegalStateException(
+            "Upstream iproxy запустился, но Lockdown QueryType не завершился: $lastFailure\n$proxyLog"
+        )
+    }
+
+    private fun queryLockdownType(localPort: Int): String {
+        val request = """<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>DroidTools</string><key>Request</key><string>QueryType</string></dict></plist>""".toByteArray(Charsets.UTF_8)
+        Socket().use { socket ->
+            socket.tcpNoDelay = true
+            socket.soTimeout = 3500
+            socket.connect(InetSocketAddress("127.0.0.1", localPort), 3000)
+            val output = DataOutputStream(socket.getOutputStream())
+            output.writeInt(request.size)
+            output.write(request)
+            output.flush()
+
+            val input = DataInputStream(socket.getInputStream())
+            val responseLength = input.readInt()
+            require(responseLength in 1..65536) {
+                "Lockdown вернул некорректную длину plist: $responseLength"
+            }
+            val responseBytes = ByteArray(responseLength)
+            input.readFully(responseBytes)
+            val xml = String(responseBytes, Charsets.UTF_8)
+            require(xml.contains("<key>Type</key>") && xml.contains("com.apple.mobile.lockdown")) {
+                "Ответ Lockdown QueryType не содержит ожидаемый Type"
+            }
+            return xml
+        }
+    }
     private fun canConnectToSocket(): Boolean {
         val socket = LocalSocket()
         return try {
