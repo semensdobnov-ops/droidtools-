@@ -3247,7 +3247,9 @@ class MainActivity : Activity() {
             return
         }
         infoProbeInProgress = true
-        showOperationProgress("Подключение к iPhone", "Подготавливаю USBMux и Lockdown. Не отключай кабель.")
+        // Keep this connection wait non-modal: iOS may wait for the user to
+        // accept the Trust prompt, and the old non-cancelable dialog blocked
+        // every app touch while the worker was waiting. Progress stays inline.
 
         status.text = "Запускаю нативный USBMux через KernelSU…"
         deviceTitle.text = "Устройство Apple обнаружено"
