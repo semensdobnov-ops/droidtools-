@@ -177,9 +177,11 @@ PY
 cp -a "$PREFIX/lib/"*.so* "$OUT/lib/"
 cp -a "$PREFIX/include/." "$OUT/include/"
 install -m 755 "$PREFIX/sbin/usbmuxd" "$OUT/bin/usbmuxd"
-if [[ -x "$PREFIX/bin/iproxy" ]]; then
-  install -m 755 "$PREFIX/bin/iproxy" "$OUT/bin/iproxy"
-fi
+test -x "$PREFIX/bin/iproxy" || {
+  echo "libusbmuxd did not build the required iproxy executable" >&2
+  exit 1
+}
+install -m 755 "$PREFIX/bin/iproxy" "$OUT/bin/iproxy"
 
 # Build a tiny ARM64 client against the upstream libusbmuxd API. The Android
 # app uses it for a real ListDevices request over the daemon's private socket.
@@ -227,8 +229,9 @@ Android API: $API
 NDK: $NDK_VERSION
 Compiler: $CC
 TLS: unchanged; this phase does not replace the current mbedTLS Lockdown path.
-Runtime integration: NOT ENABLED. This artifact is a build-only validation bundle.
-Built components: libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, usbmuxd-list client.
+Runtime integration: opt-in diagnostic only. The Android controller starts usbmuxd, runs iproxy, and verifies Lockdown QueryType over a local TCP socket.
+TLS migration: NOT ENABLED. The existing direct USBMux/mbedTLS path remains unchanged.
+Built components: libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, iproxy, usbmuxd-list client.
 Daemon preflight/systemd integration: disabled; Android launches usbmuxd manually.
 EOF
 
