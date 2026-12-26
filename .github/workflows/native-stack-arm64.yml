@@ -10,6 +10,7 @@ on:
       - "DroidTools/app/src/main/java/com/droidtools/app/UpstreamUsbMuxdController.kt"
       - "DroidTools/app/src/main/java/com/droidtools/app/MainActivity.kt"
       - "DroidTools/native/usbmux_probe.c"
+      - "DroidTools/app/build.gradle.kts"
       - "scripts/usbmuxd-list-devices.c"
   workflow_dispatch:
 
@@ -155,7 +156,7 @@ jobs:
       - name: Upload signed migration APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.59-usbmuxd-migration-signed-apk
+          name: DroidTools-0.11.60-tls-segment-probe-signed-apk
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -163,15 +164,15 @@ jobs:
       - name: Publish migration preview to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.59-usbmuxd-migration.${{ github.run_number }}
-          name: DroidTools 0.11.59 upstream Lockdown TCP probe ${{ github.run_number }}
+          tag_name: v0.11.60-tls-segment-probe.${{ github.run_number }}
+          name: DroidTools 0.11.60 TLS single-segment ClientHello probe ${{ github.run_number }}
           prerelease: true
           body: |
-            Experimental DroidTools preview with an opt-in Android ARM64 upstream USBMuxd transport check. Packages upstream libusb, libplist, libimobiledevice-glue, libusbmuxd, usbmuxd, and iproxy; the app starts the daemon, confirms ListDevices, opens a local TCP forward to Lockdown port 62078, and sends a safe QueryType request.
+            Experimental DroidTools preview for investigating Lockdown TLS transport on Android ARM64. The direct USBMux/mbedTLS path now sends a TLS ClientHello of up to 448 bytes in one TCP segment (484-byte maximum USBMux frame). This tests whether splitting the 432-byte ClientHello was contributing to the missing TCP ACK.
 
-            The existing direct USBMux/mbedTLS TLS implementation remains unchanged. The experimental daemon and iproxy run only after the user starts the diagnostic; while active, the old USB probe is paused to avoid competing for the iPhone USB interface. A successful QueryType test validates the upstream USB-to-TCP path, but does not yet claim that TLS, pairing services, or other device services are fixed.
+            This build does not claim that TLS is fixed: the iPhone must complete the handshake and the diagnostic must report LOCKDOWN_TLS_HANDSHAKE_OK. The optional upstream usbmuxd + iproxy QueryType diagnostic remains available separately and does not replace the direct TLS path yet.
 
-            Requires an ARM64 Android device with working root/KernelSU access for this experimental diagnostic.
+            Requires an ARM64 Android device with working root/KernelSU access.
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
           fail_on_unmatched_files: true
           overwrite_files: true
