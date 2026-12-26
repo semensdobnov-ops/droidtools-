@@ -28,7 +28,7 @@
 #define LOCKDOWN_STREAM_CAPACITY (128U * 1024U)
 /* Keep each outbound USBMux TCP frame below 512 bytes total:
  * 36 bytes of MUX/TCP headers plus at most 448 TLS payload bytes. */
-#define LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD 256U
+#define LOCKDOWN_TLS_MAX_SEGMENT_PAYLOAD 448U
 
 struct rx_state {
     int done;
