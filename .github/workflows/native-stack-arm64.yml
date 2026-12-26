@@ -156,7 +156,7 @@ jobs:
       - name: Upload signed migration APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DroidTools-0.11.60-tls-segment-probe-signed-apk
+          name: DroidTools-0.11.61-tls-432-byte-probe-signed-apk
           path: DroidTools/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -164,13 +164,13 @@ jobs:
       - name: Publish migration preview to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.11.60-tls-segment-probe.${{ github.run_number }}
-          name: DroidTools 0.11.60 TLS single-segment ClientHello probe ${{ github.run_number }}
+          tag_name: v0.11.61-tls-432-byte-probe.${{ github.run_number }}
+          name: DroidTools 0.11.61 TLS 432-byte segment probe ${{ github.run_number }}
           prerelease: true
           body: |
-            Experimental DroidTools preview for investigating Lockdown TLS transport on Android ARM64. The direct USBMux/mbedTLS path now sends a TLS ClientHello of up to 448 bytes in one TCP segment (484-byte maximum USBMux frame). This tests whether splitting the 432-byte ClientHello was contributing to the missing TCP ACK.
+            Experimental DroidTools preview for investigating Lockdown TLS transport on Android ARM64. The direct USBMux/mbedTLS path now limits TLS TCP payloads to 432 bytes (468-byte maximum USBMux frame). In 0.11.60, the 432-byte ClientHello was ACKed by the iPhone, while a later 448-byte segment was not; this build tests continuing TLS record transmission at the last confirmed segment size.
 
-            This build does not claim that TLS is fixed: the iPhone must complete the handshake and the diagnostic must report LOCKDOWN_TLS_HANDSHAKE_OK. The optional upstream usbmuxd + iproxy QueryType diagnostic remains available separately and does not replace the direct TLS path yet.
+            This build does not claim that TLS is fixed: each TLS segment must be acknowledged, the handshake must complete, and the diagnostic must report LOCKDOWN_TLS_HANDSHAKE_OK. The optional upstream usbmuxd + iproxy QueryType diagnostic remains available separately and does not replace the direct TLS path yet.
 
             Requires an ARM64 Android device with working root/KernelSU access.
           files: DroidTools/app/build/outputs/apk/release/app-release.apk
