@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <unistd.h>
 #include <limits.h>
 #include <errno.h>
@@ -829,6 +832,7 @@ struct lockdown_tls_transport {
     uint32_t unacked_seq;
     size_t unacked_length;
     unsigned int unacked_retries;
+    int socket_fd;
 };
 
 struct lockdown_tls_session {
@@ -840,6 +844,9 @@ struct lockdown_tls_session {
     mbedtls_x509_crt client_certificate;
     mbedtls_pk_context client_private_key;
 };
+
+/* Used only by the upstream iproxy TCP-mode handshake. */
+static int lockdown_tls_socket_fd = -1;
 
 static void lockdown_tls_log_record(const char *direction,
                                      const unsigned char *data, size_t length) {
@@ -1168,9 +1175,23 @@ static int lockdown_tls_net_send(void *context, const unsigned char *buffer,
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     if (length == 0) return 0;
     lockdown_tls_log_record("TX", buffer, length);
+    if (transport->socket_fd >= 0) {
+        ssize_t sent;
+        do {
+            sent = send(transport->socket_fd, buffer, length, MSG_NOSIGNAL);
+        } while (sent < 0 && errno == EINTR);
+        if (sent < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                return MBEDTLS_ERR_SSL_WANT_WRITE;
+            fprintf(stdout, "LOCKDOWN_TLS_SOCKET_SEND_FAILED errno=%d\n", errno);
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        }
+        fprintf(stdout, "LOCKDOWN_TLS_SOCKET_TX bytes=%zd requested=%zu\n", sent, length);
+        return (int)sent;
+    }
     int rc = lockdown_tls_send_tcp_payload(transport, buffer, length);
     if (rc > 0) {
-        fprintf(stdout, "LOCKDOWN_TLS_BIO_SEND accepted=%d requested=%zu\\n", rc, length);
+        fprintf(stdout, "LOCKDOWN_TLS_BIO_SEND accepted=%d requested=%zu\n", rc, length);
         return rc;
     }
     return rc;
@@ -1182,6 +1203,26 @@ static int lockdown_tls_net_recv(void *context, unsigned char *buffer,
         (struct lockdown_tls_transport *)context;
     if (!transport || !buffer || length == 0)
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+
+    if (transport->socket_fd >= 0) {
+        ssize_t received;
+        do {
+            received = recv(transport->socket_fd, buffer, length, 0);
+        } while (received < 0 && errno == EINTR);
+        if (received > 0) {
+            lockdown_tls_log_record("RX", buffer, (size_t)received);
+            fprintf(stdout, "LOCKDOWN_TLS_SOCKET_RX bytes=%zd\n", received);
+            return (int)received;
+        }
+        if (received == 0) {
+            fprintf(stdout, "LOCKDOWN_TLS_SOCKET_EOF\n");
+            return 0;
+        }
+        if (errno == EAGAIN || errno == EWOULDBLOCK)
+            return MBEDTLS_ERR_SSL_WANT_READ;
+        fprintf(stdout, "LOCKDOWN_TLS_SOCKET_RECV_FAILED errno=%d\n", errno);
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
 
     if (transport->pending_offset < transport->pending_length) {
         size_t available = transport->pending_length - transport->pending_offset;
@@ -1553,29 +1594,34 @@ static int lockdown_tls_enable(struct lockdown_tls_session *session,
         return rc;
     }
 
-    session->transport.handle = handle;
-    session->transport.endpoint_in = endpoint_in;
-    session->transport.endpoint_out = endpoint_out;
-    session->transport.peer_mux_rx_ack = peer_mux_rx_ack;
-    session->transport.source_port = source_port;
-    session->transport.lockdown_port = lockdown_port;
-    session->transport.send_seq = send_seq;
-    session->transport.recv_next = recv_next;
-    session->transport.next_mux_packet_id = initial_packet_id;
-    if (lockdown_last_peer_tcp_flow_valid &&
-        !lockdown_tcp_seq_after(lockdown_last_peer_tcp_ack, *send_seq)) {
-        session->transport.last_peer_ack = lockdown_last_peer_tcp_ack;
-        session->transport.last_peer_window = lockdown_last_peer_tcp_window;
-        session->transport.peer_ack_valid = 1;
-        session->transport.peer_window_valid = 1;
+    session->transport.socket_fd = lockdown_tls_socket_fd;
+    if (session->transport.socket_fd >= 0) {
+        fprintf(stdout, "LOCKDOWN_TLS_TRANSPORT backend=upstream-iproxy-tcp\n");
+    } else {
+        session->transport.handle = handle;
+        session->transport.endpoint_in = endpoint_in;
+        session->transport.endpoint_out = endpoint_out;
+        session->transport.peer_mux_rx_ack = peer_mux_rx_ack;
+        session->transport.source_port = source_port;
+        session->transport.lockdown_port = lockdown_port;
+        session->transport.send_seq = send_seq;
+        session->transport.recv_next = recv_next;
+        session->transport.next_mux_packet_id = initial_packet_id;
+        if (lockdown_last_peer_tcp_flow_valid &&
+            !lockdown_tcp_seq_after(lockdown_last_peer_tcp_ack, *send_seq)) {
+            session->transport.last_peer_ack = lockdown_last_peer_tcp_ack;
+            session->transport.last_peer_window = lockdown_last_peer_tcp_window;
+            session->transport.peer_ack_valid = 1;
+            session->transport.peer_window_valid = 1;
+        }
+        fprintf(stdout,
+                "LOCKDOWN_TLS_INITIAL_PEER_FLOW valid=%d ack=%u send_seq=%u window_raw=%u window_bytes=%u outstanding=%u\n",
+                session->transport.peer_ack_valid,
+                session->transport.last_peer_ack, *send_seq,
+                lockdown_last_peer_tcp_window_raw,
+                session->transport.last_peer_window,
+                *send_seq - session->transport.last_peer_ack);
     }
-    fprintf(stdout,
-            "LOCKDOWN_TLS_INITIAL_PEER_FLOW valid=%d ack=%u send_seq=%u window_raw=%u window_bytes=%u outstanding=%u\n",
-            session->transport.peer_ack_valid,
-            session->transport.last_peer_ack, *send_seq,
-            lockdown_last_peer_tcp_window_raw,
-            session->transport.last_peer_window,
-            *send_seq - session->transport.last_peer_ack);
     mbedtls_ssl_set_bio(&session->ssl, &session->transport,
                         lockdown_tls_net_send, lockdown_tls_net_recv, NULL);
 
@@ -3786,7 +3832,239 @@ cleanup:
     return rc == 0 ? 0 : 20;
 }
 
+
+
+/* Ordinary TCP Lockdown transport over upstream usbmuxd + iproxy. */
+static int lockdown_socket_write_all(int fd, const unsigned char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t n = send(fd, data + offset, length - offset, MSG_NOSIGNAL);
+        if (n > 0) { offset += (size_t)n; continue; }
+        if (n < 0 && errno == EINTR) continue;
+        return -1;
+    }
+    return 0;
+}
+
+static int lockdown_socket_read_exact(int fd, unsigned char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t n = recv(fd, data + offset, length - offset, 0);
+        if (n > 0) { offset += (size_t)n; continue; }
+        if (n < 0 && errno == EINTR) continue;
+        return -1;
+    }
+    return 0;
+}
+
+static int lockdown_tcp_exchange_xml(int fd, const char *request,
+                                     char *response, size_t response_capacity) {
+    if (fd < 0 || !request || !response || response_capacity < 2) return -1;
+    size_t request_length = strlen(request);
+    if (request_length == 0 || request_length > 32768 || request_length > UINT32_MAX)
+        return -1;
+    unsigned char prefix[4];
+    put_be32(prefix, (uint32_t)request_length);
+    if (lockdown_socket_write_all(fd, prefix, sizeof(prefix)) != 0 ||
+        lockdown_socket_write_all(fd, (const unsigned char *)request, request_length) != 0)
+        return -1;
+    if (lockdown_socket_read_exact(fd, prefix, sizeof(prefix)) != 0) return -1;
+    uint32_t response_length = get_be32(prefix);
+    if (response_length == 0 || response_length >= response_capacity ||
+        response_length > LOCKDOWN_STREAM_CAPACITY) return -1;
+    if (lockdown_socket_read_exact(fd, (unsigned char *)response, response_length) != 0)
+        return -1;
+    response[response_length] = '\0';
+    return 0;
+}
+
+static int lockdown_tcp_start_session(int fd, const char *pair_record_dict,
+                                      int *ssl_enabled) {
+    char host_id[160], system_buid[160];
+    if (lockdown_xml_string_value(pair_record_dict, "HostID", host_id, sizeof(host_id)) != 0 ||
+        lockdown_xml_string_value(pair_record_dict, "SystemBUID", system_buid, sizeof(system_buid)) != 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_FAILED reason=PAIR_RECORD_HOST_FIELDS_MISSING\n");
+        return -1;
+    }
+    char request[1024];
+    int n = snprintf(request, sizeof(request),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>StartSession</string>"
+        "<key>HostID</key><string>%s</string>"
+        "<key>SystemBUID</key><string>%s</string>"
+        "</dict></plist>", host_id, system_buid);
+    if (n <= 0 || (size_t)n >= sizeof(request)) return -1;
+    char response[8192];
+    if (lockdown_tcp_exchange_xml(fd, request, response, sizeof(response)) != 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_TRANSPORT_ERROR transport=iproxy_tcp\n");
+        return -1;
+    }
+    char error[128] = "";
+    if (lockdown_xml_string_value(response, "Error", error, sizeof(error)) == 0) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_REJECTED error=%s transport=iproxy_tcp\n", error);
+        return strcmp(error, "InvalidHostID") == 0 ? 2 : 1;
+    }
+    char session_id[256] = "";
+    (void)lockdown_xml_string_value(response, "SessionID", session_id, sizeof(session_id));
+    int requires_ssl = lockdown_xml_boolean_value(response, "EnableSessionSSL");
+    if (!session_id[0] || requires_ssl < 0) return -1;
+    if (ssl_enabled) *ssl_enabled = requires_ssl;
+    fprintf(stdout, "LOCKDOWN_START_SESSION_OK enable_ssl=%d session_id_present=1 transport=iproxy_tcp\n",
+            requires_ssl);
+    return 0;
+}
+
+static int lockdown_tcp_send_pair(int fd, const char *pair_record_dict) {
+    const char *prefix =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>Pair</string>"
+        "<key>ProtocolVersion</key><string>2</string>"
+        "<key>PairRecord</key>";
+    const char *suffix =
+        "<key>PairingOptions</key><dict>"
+        "<key>ExtendedPairingErrors</key><true/>"
+        "</dict></dict></plist>";
+    size_t length = strlen(prefix) + strlen(pair_record_dict) + strlen(suffix);
+    char *request = (char *)malloc(length + 1);
+    if (!request) return -1;
+    snprintf(request, length + 1, "%s%s%s", prefix, pair_record_dict, suffix);
+    char response[32768];
+    int rc = lockdown_tcp_exchange_xml(fd, request, response, sizeof(response));
+    free(request);
+    if (rc != 0) return -1;
+    char error[128] = "";
+    if (lockdown_xml_string_value(response, "Error", error, sizeof(error)) == 0) {
+        if (strcmp(error, "PairingDialogResponsePending") == 0) return 2;
+        if (strcmp(error, "UserDeniedPairing") == 0) return 3;
+        if (strcmp(error, "PasswordProtected") == 0) return 4;
+        fprintf(stdout, "LOCKDOWN_PAIR_REJECTED error=%s\n", error);
+        return 1;
+    }
+    if (lockdown_response_success(response, "Pair")) {
+        fprintf(stdout, "LOCKDOWN_PAIR_OK transport=iproxy_tcp\n");
+        return 0;
+    }
+    lockdown_log_error("LOCKDOWN_PAIR", response);
+    return 1;
+}
+
+static int lockdown_tcp_pair_with_record(int fd, const char *pair_record_dict,
+                                         int *ssl_enabled) {
+    int rc = lockdown_tcp_start_session(fd, pair_record_dict, ssl_enabled);
+    if (rc == 0) {
+        fprintf(stdout, "LOCKDOWN_PAIRING_ALREADY_VALID source=StartSession transport=iproxy_tcp\n");
+        return 0;
+    }
+    if (rc != 2) {
+        fprintf(stdout, "LOCKDOWN_AUTHENTICATION_FAILED_NO_PAIR_FALLBACK rc=%d transport=iproxy_tcp\n", rc);
+        return rc;
+    }
+    fprintf(stdout, "LOCKDOWN_START_SESSION_REQUIRES_PAIR reason=InvalidHostID transport=iproxy_tcp\n");
+    for (unsigned int attempt = 0; attempt < 90; ++attempt) {
+        rc = lockdown_tcp_send_pair(fd, pair_record_dict);
+        if (rc == 0) break;
+        if (rc == 2) {
+            if (attempt == 0)
+                fprintf(stdout, "LOCKDOWN_PAIR_WAITING_FOR_USER timeout_seconds=90 transport=iproxy_tcp\n");
+            sleep(1);
+            continue;
+        }
+        return rc < 0 ? rc : 1;
+    }
+    if (rc != 0) {
+        fprintf(stdout, "LOCKDOWN_PAIR_WAIT_TIMEOUT seconds=90 transport=iproxy_tcp\n");
+        return 1;
+    }
+    return lockdown_tcp_start_session(fd, pair_record_dict, ssl_enabled);
+}
+
+static int run_upstream_tls_probe(const char *host, uint16_t port,
+                                  const char *pair_record_path,
+                                  const char *tls_credentials_path) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    if (!host || !*host || !pair_record_path || !tls_credentials_path) return 2;
+    char *pair_record_dict = read_pair_record_dict(pair_record_path);
+    if (!pair_record_dict) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED reason=PAIR_RECORD_INVALID\n");
+        return 3;
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED stage=socket errno=%d\n", errno);
+        free(pair_record_dict);
+        return 4;
+    }
+    struct timeval timeout = {20, 0};
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    if (inet_pton(AF_INET, host, &address.sin_addr) != 1 ||
+        connect(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED stage=connect host=%s port=%u errno=%d\n",
+                host, port, errno);
+        close(fd); free(pair_record_dict); return 5;
+    }
+    fprintf(stdout, "UPSTREAM_TLS_TCP_CONNECTED host=%s port=%u transport=iproxy_tcp\n", host, port);
+    const char *query =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<plist version=\"1.0\"><dict>"
+        "<key>Label</key><string>DroidTools</string>"
+        "<key>Request</key><string>QueryType</string>"
+        "</dict></plist>";
+    char response[LOCKDOWN_STREAM_CAPACITY + 1];
+    int rc = lockdown_tcp_exchange_xml(fd, query, response, sizeof(response));
+    if (rc != 0 || !strstr(response, "com.apple.mobile.lockdown")) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED stage=query_type transport=iproxy_tcp rc=%d\n", rc);
+        close(fd); free(pair_record_dict); return 6;
+    }
+    fprintf(stdout, "UPSTREAM_LOCKDOWN_QUERYTYPE_OK type=com.apple.mobile.lockdown transport=iproxy_tcp\n");
+    int ssl_enabled = 0;
+    rc = lockdown_tcp_pair_with_record(fd, pair_record_dict, &ssl_enabled);
+    if (rc != 0) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED stage=start_session rc=%d\n", rc);
+        close(fd); free(pair_record_dict); return 7;
+    }
+    fprintf(stdout, "LOCKDOWN_PAIRING_RESULT=0 transport=iproxy_tcp\n");
+    if (!ssl_enabled) {
+        fprintf(stdout, "LOCKDOWN_START_SESSION_PLAINTEXT_ALLOWED transport=iproxy_tcp\n");
+        close(fd); free(pair_record_dict); return 0;
+    }
+    fprintf(stdout, "LOCKDOWN_START_SESSION_TLS_REQUIRED transport=iproxy_tcp\n");
+    struct lockdown_tls_session tls_session;
+    lockdown_tls_socket_fd = fd;
+    rc = lockdown_tls_enable(&tls_session, NULL, 0, 0, NULL, 0, 0,
+                             NULL, NULL, 0, tls_credentials_path);
+    lockdown_tls_socket_fd = -1;
+    if (rc != 0) {
+        fprintf(stdout, "UPSTREAM_TLS_PROBE_FAILED stage=tls_handshake rc=%d\n", rc);
+        lockdown_tls_session_free(&tls_session);
+        close(fd); free(pair_record_dict); return 8;
+    }
+    int product_rc = lockdown_tls_get_value(&tls_session.ssl, "ProductType");
+    int version_rc = lockdown_tls_get_value(&tls_session.ssl, "ProductVersion");
+    fprintf(stdout, "UPSTREAM_TLS_LOCKDOWN_GETVALUE product_type=%d product_version=%d\n",
+            product_rc, version_rc);
+    (void)mbedtls_ssl_close_notify(&tls_session.ssl);
+    lockdown_tls_session_free(&tls_session);
+    close(fd); free(pair_record_dict);
+    fprintf(stdout, "UPSTREAM_TLS_PROBE_COMPLETE success=1 transport=iproxy_tcp\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 6 && strcmp(argv[1], "upstream_tls_probe") == 0) {
+        char *end = NULL;
+        long port = strtol(argv[3], &end, 10);
+        if (!end || *end || port <= 0 || port > 65535) return 2;
+        return run_upstream_tls_probe(argv[2], (uint16_t)port, argv[4], argv[5]);
+    }
     if (argc < 3 || argc > 6) {
         fprintf(stderr, "usage: droidmux_probe BUS ADDRESS [PAIR_RECORD_DICT_FILE|- [TLS_CREDENTIALS_PEM_FILE|- [ACTION]]]\n");
         return 2;
