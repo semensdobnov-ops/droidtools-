@@ -9,6 +9,7 @@ on:
       - ".github/workflows/native-stack-arm64.yml"
       - "DroidTools/app/src/main/java/com/droidtools/app/UpstreamUsbMuxdController.kt"
       - "DroidTools/app/src/main/java/com/droidtools/app/MainActivity.kt"
+      - "DroidTools/native/usbmux_probe.c"
       - "scripts/usbmuxd-list-devices.c"
   workflow_dispatch:
 
